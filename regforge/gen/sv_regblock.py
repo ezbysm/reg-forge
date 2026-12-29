@@ -4,6 +4,7 @@
 F/F은 버스 클럭에서 돈다. Clock Domain이 다른 필드는 입력과 출력을 동기화 회로로 건넌다.
 """
 
+import re
 from dataclasses import dataclass, field
 from math import prod
 from pathlib import Path
@@ -17,6 +18,8 @@ from regforge.core.validate import (
     connection,
     groups_of,
     parsed,
+    port_problems,
+    ports_of,
     selectors_of,
     signal_name,
     split_name,
@@ -118,6 +121,8 @@ class _Block:
         self.rtl, self.map = _rtl(project), regmap
         self.registers = sorted(regmap.registers, key=lambda r: r.offset)
         self.groups, self.selectors = groups_of(regmap), selectors_of(regmap)
+        self.shared = ports_of(regmap, self.groups)
+        self.merged: set[str] = set()  # 구간들을 합친 포트
         self.fields = {(r.name, f.name): (r, f) for r in self.registers for f in r.fields}
         self.ports: dict[str, Port] = {}
         self.stores: list[Store] = []
@@ -166,6 +171,19 @@ class _Block:
         self.ports[name] = port
         return name
 
+    def part(self, direction: str, base: str, bits: tuple[int, int], where: str) -> str:
+        """구간을 적은 포트의 한 부분. 이름이 같은 구간들은 포트 하나가 된다."""
+        uses = self.shared[direction, base]
+        if port_problems(direction, base, uses):
+            raise GenError(f"{where} · 포트 {base}의 비트 구간 오류 · regforge check 로 확인")
+        width = max(u.bits[0] for u in uses) + 1
+        affix = self.rtl[f"{direction}_affix"]
+        name = f"{affix['prefix']}{base}{affix['suffix']}"
+        if name not in self.merged:
+            self.port(direction, base, width - 1)
+            self.merged.add(name)
+        return name if width == 1 else f"{name}[{bits[0]}:{bits[1]}]"
+
     def domain(self, fld: Field) -> str:
         """필드의 클럭 신호. CLK가 비어 있으면 버스 클럭."""
         clk = parsed(fld, "CLK")
@@ -177,7 +195,12 @@ class _Block:
 
     def cross(self, source: str, width: int, clock: str, reset: str, tag: str) -> str:
         """source를 clock 도메인으로 건넨 신호."""
-        name = f"sync_{tag}_{source}".lower()
+        name = re.sub(r"\W+", "_", f"sync_{tag}_{source}").lower().rstrip("_")
+        while name in self.syncs and (self.syncs[name].source, self.syncs[name].reset) != (
+            source,
+            reset,
+        ):
+            name += "_"  # 구간을 적은 포트, 또는 같은 신호를 다른 값으로 리셋해야 하는 경우
         self.syncs.setdefault(name, Sync(name, width, clock, source, reset))
         return name
 
@@ -230,12 +253,14 @@ class _Block:
 
     def source(self, reg: Register, fld: Field, key: str, clock: str) -> str:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
-        kind, modifier, arg = connection(reg, fld, key)
+        kind, modifier, arg, bits = connection(reg, fld, key)
         where, group = self.where(reg, fld), self.group_of(fld)
         sliced = group is not None and not group.is_muxed and key == "IN"
         if sliced and not group.is_even:
             raise GenError(f"{where} · 대괄호 수가 다름 · regforge check 로 확인")
         dims = group.dims if sliced else ()
+        # LOAD는 꺼진 값으로 리셋한다. 아니면 리셋이 풀린 직후에 입력이 실린다
+        idle = 1 if key == "LOAD" and modifier == "activelow" else 0
         total = group.width if sliced else fld.width if key == "IN" else 1
         if kind == "number":
             if arg >> total:
@@ -243,7 +268,14 @@ class _Block:
             at = group.span(fld)[1] if sliced else 0
             width = fld.width if key == "IN" else 1
             return literal(arg >> at & (1 << width) - 1, width)
-        if kind == "port":
+        if kind == "port" and bits:
+            if clock == self.clock and sliced:  # 구간 안에서 이 필드의 자리
+                msb, lsb = group.span(fld)
+                bits, sliced = (bits[1] + msb, bits[1] + lsb), False
+            signal = self.part("input", arg, bits, where)
+            if clock != self.clock:
+                signal = self.cross(signal, total, self.clock, literal(idle, total), "bus")
+        elif kind == "port":
             whole = group is not None and not group.is_muxed
             base = arg or self.auto_name(reg, fld, whole) + ("_load" if key == "LOAD" else "")
             signal, width = self.port("input", base, total // prod(dims) - 1, dims=dims), total
@@ -252,8 +284,10 @@ class _Block:
                 signal += "".join(f"[{n}]" for n in numbers)
                 signal += "" if fld.width == group.shape[-1] else f"[{msb}:{lsb}]"
                 sliced = False
-            elif clock != self.clock:
-                signal = self.cross(signal, width, self.clock, literal(0, width), "bus")
+            elif clock == self.clock:
+                sliced = sliced and total > 1  # 1비트 포트에는 구간을 붙일 수 없다
+            else:
+                signal = self.cross(signal, width, self.clock, literal(idle, width), "bus")
         else:
             signal, width, _ = self.reference(arg, where)
             if width != total:
@@ -328,8 +362,11 @@ class _Block:
             signal, width = storage_name(reg, fld), fld.width
             signal = self.to_domain(signal, width, clock, fld.reset or 0)
         dims = group.dims if group else ()
-        name = out[2] or self.auto_name(reg, fld, True)
-        port = self.port("output", name, width // prod(dims) - 1, dims=dims)
+        if out[3]:
+            port = self.part("output", out[2], out[3], where)
+        else:
+            name = out[2] or self.auto_name(reg, fld, True)
+            port = self.port("output", name, width // prod(dims) - 1, dims=dims)
         enable, value = connection(reg, fld, "OVR_EN"), connection(reg, fld, "OVR_VAL")
         if enable and value:
             chosen = self.override(value, width, clock, where, "OVR_VAL", dims)
@@ -345,13 +382,11 @@ class _Block:
         self, signal: tuple, width: int, clock: str, where: str, key: str, dims: tuple = ()
     ) -> str:
         kind, target, bits = signal
-        if kind == "port":
-            msb, lsb = bits or (width - 1, 0)
-            shape = () if bits else dims  # 폭을 적지 않으면 출력 포트와 같은 모양
-            found, name = (
-                msb - lsb + 1,
-                self.port("input", target, (msb + 1) // prod(shape) - 1, lsb, shape),
-            )
+        if kind == "port" and bits:
+            found, name = bits[0] - bits[1] + 1, self.part("input", target, bits, where)
+        elif kind == "port":  # 폭을 적지 않으면 출력 포트와 같은 모양
+            found = width
+            name = self.port("input", target, width // prod(dims) - 1, dims=dims)
         else:
             name, found, reset = self.reference(target, where)
             name = self.to_domain(name, found, clock, reset)

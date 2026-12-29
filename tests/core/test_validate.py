@@ -19,7 +19,7 @@ def test_rule_table_matches_the_spec():
     spec = (SMALL.parents[3] / "regforge-tui-spec.html").read_text(encoding="utf-8")
     part = spec[spec.index('id="s10-2"') : spec.index('id="s10-3"')]
     table = re.findall(r"<tr>\s*<td>(?:<[^>]+>)?([EW]-[A-Z0-9-]+)", part)
-    assert len(table) == 38
+    assert len(table) == 40
     assert set(RULES) == set(table)
 
 
@@ -532,3 +532,81 @@ def test_members_may_mix_the_short_and_the_full_name():
              rw("t[1]", "5:3", '{ OVR_EN: "field: R.E", OVR_VAL: "port: v" }'),
              rw("E", "8")]  # fmt: skip
     assert ids(fields_ip(*lines)) == []
+
+
+# ---- 비트 구간을 적은 포트 -----------------------------------------------
+def pins(key, *members, sw="RO"):
+    """(BITS, 포트)마다 필드 하나. key 열에 `port: …`를 적는다."""
+    extra = {"LOAD": 'IN: "port:", ', "OVR_VAL": 'OVR_EN: "port: e", '}.get(key, "")
+    return fields_ip(*(
+        f'F{n}: {{ bits: "{bits}", sw: {sw}, attrs: {{ {extra}{key}: "port: {port}" }} }}'
+        for n, (bits, port) in enumerate(members)
+    ))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("key", "members"),
+    [
+        ("OUT", [("3:0", "x[3:0]"), ("7:4", "x[7:4]")]),
+        ("OUT", [("3:0", "x[7:4]"), ("7:4", "x[3:0]"), ("8", "x[8]")]),
+        ("IN", [("3:0", "x[3:0]"), ("7:4", "x[7:4]")]),
+        ("IN", [("7:0", "x[7:0]"), ("11:8", "x[5:2]")]),  # 입력은 같은 비트를 함께 받아도 된다
+        ("LOAD", [("3:0", "x[0]"), ("7:4", "x[1:1]"), ("9:8", "x[1]")]),
+        ("OVR_VAL", [("3:0", "x[3:0]"), ("7:4", "x[7:4]")]),
+        ("OUT", [("3:0", "x[3:0]"), ("7:4", "y[3:0]")]),
+    ],
+)
+def test_bit_ranges_share_one_port(key, members):
+    assert ids(pins(key, *members)) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "members", "expected"),
+    [
+        ("OUT", [("3:0", "x[3:0]"), ("7:4", "x[9:6]")],
+         ("E-PORT-BITS", "F0", "포트 비트 빠짐 x[5:4]")),
+        ("IN", [("3:0", "x[4:1]")], ("E-PORT-BITS", "F0", "포트 비트 빠짐 x[0]")),
+        ("OUT", [("3:0", "x[3:0]"), ("7:4", "x[5:2]")],
+         ("E-PORT-BITS", "F1", "포트 비트 겹침 x[3:2]")),
+        ("OUT", [("3:0", "x[3:0]"), ("7:4", "x")],
+         ("E-PORT-BITS", "F1", "구간 없이 적은 곳이 있음 x · x[3:0]처럼 적기")),
+        ("OUT", [("3:0", "x[3:0]"), ("6:4", "x[7:4]")],
+         ("E-PORT-WIDTH", "F1", "포트 구간과 폭 다름 x[7:4] · 3비트여야 함")),
+        ("LOAD", [("3:0", "x[1:0]")],
+         ("E-PORT-WIDTH", "F0", "포트 구간과 폭 다름 x[1:0] · 1비트여야 함")),
+        ("OVR_VAL", [("3:0", "x[2:0]")], ("E-OVR-WIDTH", "F0", "OVR_VAL 폭 다름 · 4비트 필요")),
+        ("IN", [("3:0", "x[99999999:0]")],
+         ("E-PORT-WIDTH", "F0", "포트 구간과 폭 다름 x[99999999:0] · 4비트여야 함")),
+    ],
+)  # fmt: skip
+def test_mistakes_in_port_ranges(key, members, expected):
+    found = [(i.id, i.path.partition(".")[2], i.message) for i in validate(pins(key, *members)).all]
+    assert found == [expected]
+
+
+def test_inputs_of_different_columns_can_share_a_port():
+    line = 'A: { bits: "3:0", sw: RW, attrs: { IN: "port: x[3:0]", LOAD: "port: x[4]" } }'
+    assert ids(fields_ip(line)) == []
+
+
+def test_a_group_uses_its_range_once_and_as_a_whole():
+    def ip(port):
+        return gear(
+            ("t[0]", "2:0"), ("t[1]", "5:3"), ("a", "6"), attrs=f'{{ OUT: "port: {port}" }}'
+        )
+
+    split = gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ OUT: "port: x[5:0]" }')
+    assert ids(split) == []
+    assert ids(gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ OUT: "port: x[2:0]" }')) == [
+        "E-PORT-WIDTH"
+    ]
+    assert "E-PORT-BITS" not in ids(ip("x"))  # 구간이 하나도 없으면 전과 같다
+
+
+def test_a_clock_cannot_have_a_range():
+    line = 'A: { bits: "0", sw: RW, attrs: { CLK: "port: c[0]" } }'
+    assert ids(fields_ip(line)) == ["E-VALUE-FORMAT"]
+
+
+def test_a_mistyped_port_does_not_make_the_other_bits_look_missing():
+    assert ids(pins("OUT", ("3:0", "x[7:4]"), ("7:4", "x[3:0"))) == ["E-VALUE-FORMAT"]

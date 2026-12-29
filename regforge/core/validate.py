@@ -20,13 +20,12 @@ from .model import Broken, Field, Instance, Project, Register, RegMap, Top
 from .numfmt import format_reset
 
 RULES = (
-    "E-REG-DUP-ADDR", "E-REG-OUT", "W-REG-ALIGN", "W-REG-NOFIELD", "E-FLD-RANGE",
-    "E-FLD-OVERLAP", "E-RESET-WIDTH", "E-SW-TYPE", "E-VALUE-FORMAT", "E-LOAD-MISSING",
-    "E-REF-NOFIELD", "E-SLICE-WIDTH", "E-SLICE-GAP", "E-GROUP-DIFF", "E-ARR-NOMUX",
+    "E-REG-DUP-ADDR", "E-REG-OUT", "W-REG-ALIGN", "W-REG-NOFIELD", "E-FLD-RANGE", "E-FLD-OVERLAP",
+    "E-RESET-WIDTH", "E-SW-TYPE", "E-VALUE-FORMAT", "E-LOAD-MISSING", "E-REF-NOFIELD",
+    "E-SLICE-WIDTH", "E-SLICE-GAP", "E-GROUP-DIFF", "E-ARR-NOMUX", "E-PORT-WIDTH", "E-PORT-BITS",
     "E-MUX-ZERO", "E-MUX-GAP", "E-MUX-WIDTH", "E-MUX-DUP", "E-MUX-PORT", "E-OVR-PAIR",
-    "E-OVR-WIDTH", "E-INST-NOMAP", "E-INST-OVERLAP", "E-INST-OUT", "E-ARR-STRIDE",
-    "W-ALIGN-SIZE", "W-MAP-POW2", "W-MAP-UNUSED", "E-NAME-FORMAT", "W-ATTR-UNKNOWN",
-    "E-ATTR-CHOICE",
+    "E-OVR-WIDTH", "E-INST-NOMAP", "E-INST-OVERLAP", "E-INST-OUT", "E-ARR-STRIDE", "W-ALIGN-SIZE",
+    "W-MAP-POW2", "W-MAP-UNUSED", "E-NAME-FORMAT", "W-ATTR-UNKNOWN", "E-ATTR-CHOICE",
     "E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP", "E-BAD-VALUE", "E-UNKNOWN-KEY",
 )  # fmt: skip
 # checks로 끌 수 없는 규칙. 끄면 임시값이나 앞의 이름만으로 코드가 만들어진다
@@ -131,7 +130,7 @@ _PARSERS: dict[str, Callable[[str], Any]] = {
     "IN": cellfmt.net,
     "LOAD": cellfmt.net_with_active,
     "OUT": cellfmt.port,
-    "CLK": cellfmt.port,
+    "CLK": cellfmt.clock,
     "MUX": cellfmt.mux_selection,
     "OVR_EN": cellfmt.override_value,  # 폭은 E-OVR-WIDTH가 따로 본다
     "OVR_VAL": cellfmt.override_value,
@@ -307,6 +306,74 @@ def connection(reg: Register, fld: Field, key: str) -> Any:
     )
 
 
+@dataclass
+class PortUse:
+    """구간을 적은 포트의 한 부분을 쓰는 곳."""
+
+    member: Member
+    key: str  # "IN" | "LOAD" | "OUT" | "OVR_EN" | "OVR_VAL"
+    bits: tuple[int, int] | None
+    needed: int  # 연결하는 신호의 폭. 0이면 모른다
+
+
+def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], list[PortUse]]:
+    """(방향, 이름) → 쓰는 곳들. 비트 구간을 적은 곳이 하나라도 있는 포트만 돌려준다."""
+    found: dict[tuple[str, str], list[PortUse]] = {}
+    seen = set()  # 묶음이 함께 쓰는 포트는 한 번만 센다
+    for reg in sorted(regmap.registers, key=attrgetter("offset")):
+        for fld in reg.fields:
+            parts = split_name(fld.name) if fld.name[-1:] == "]" else None
+            group = groups[parts[0]] if parts else None
+            for key in PORT_KEYS if fld.attrs else ():
+                signal = parsed(fld, key)
+                if not signal or signal is BAD or signal[0] != "port":
+                    continue
+                name, bits = signal[2:] if len(signal) == 4 else signal[1:]
+                if name is None:
+                    continue
+                shared = group if group and (key in WHOLE_KEYS or not group.is_muxed) else None
+                if shared and (shared.name, key) in seen:
+                    continue
+                if shared:
+                    seen.add((shared.name, key))
+                width = shared.width if shared else 0 if "BITS" in fld.bad else fld.width
+                needed = 1 if key in ("LOAD", "OVR_EN") else width
+                use = PortUse((reg, fld), key, bits, needed)
+                found.setdefault(("output" if key == "OUT" else "input", name), []).append(use)
+    return {k: uses for k, uses in found.items() if any(u.bits for u in uses)}
+
+
+PORT_KEYS = ("IN", "LOAD", "OUT", "OVR_EN", "OVR_VAL")
+WHOLE_KEYS = ("OUT", "OVR_EN", "OVR_VAL")  # MUX가 있어도 묶음이 함께 쓰는 열
+
+
+def port_problems(direction: str, name: str, uses: list[PortUse]) -> list[tuple[str, PortUse, str]]:
+    """구간들을 포트 하나로 합칠 수 없는 이유 (규칙, 쓰는 곳, 메시지)."""
+    found = []
+    ranged = next(u for u in uses if u.bits)
+    for use in uses:
+        if use.bits is None:
+            text = f"구간 없이 적은 곳이 있음 {name} · {_slice(name, *ranged.bits)}처럼 적기"
+            found.append(("E-PORT-BITS", use, text))
+        elif use.needed and use.bits[0] - use.bits[1] + 1 != use.needed:
+            text = f"포트 구간과 폭 다름 {_slice(name, *use.bits)} · {use.needed}비트여야 함"
+            rule = "E-OVR-WIDTH" if use.key in ("OVR_EN", "OVR_VAL") else "E-PORT-WIDTH"
+            found.append((rule, use, text))
+    if found:
+        return found
+    expected = 0
+    for use in sorted(uses, key=lambda u: (u.bits[1], u.bits[0])):
+        msb, lsb = use.bits
+        if lsb > expected:
+            missing = _slice(name, lsb - 1, expected)
+            return [("E-PORT-BITS", uses[0], f"포트 비트 빠짐 {missing}")]
+        if lsb < expected and direction == "output":
+            both = _slice(name, min(msb, expected - 1), lsb)
+            return [("E-PORT-BITS", use, f"포트 비트 겹침 {both}")]
+        expected = max(expected, msb + 1)
+    return []
+
+
 def signal_name(name: str, numbers: Number, bits: tuple[int, int] | None = None) -> str:
     """`gear`, (1,), (2, 0) → `gear[1][2:0]`."""
     text = name + "".join(f"[{n}]" for n in numbers)
@@ -407,6 +474,7 @@ class _MapCheck(_Reporter):
         for group in self.groups.values():
             self.group(group)
         self.selectors()
+        self.ports()
         return self.found
 
     # ---- 레지스터 ----
@@ -566,6 +634,19 @@ class _MapCheck(_Reporter):
             self.slices(group)
         elif group.is_even:
             self.array(group, lanes)
+
+    def ports(self) -> None:
+        """이름이 같은 포트의 비트 구간들을 하나로 합칠 수 있는지 본다."""
+        shared = ports_of(self.map, self.groups)
+        if not shared:
+            return
+        fields = [f for r in self.map.registers for f in r.fields if f.attrs]
+        incomplete = any(parsed(f, key) is BAD for f in fields for key in PORT_KEYS)
+        for (direction, name), uses in shared.items():
+            for rule, use, message in port_problems(direction, name, uses):
+                if rule == "E-OVR-WIDTH" or (incomplete and "빠짐" in message):
+                    continue  # override()가 알리거나, 틀린 값에 적힌 비트일 수 있다
+                self.report(rule, *use.member, message)
 
     def selectors(self) -> None:
         """이름이 같은 선택 신호들을 입력 포트 하나로 합칠 수 있는지 본다."""

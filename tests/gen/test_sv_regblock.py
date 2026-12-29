@@ -293,6 +293,75 @@ def test_short_references_mean_the_field_of_the_same_register(tmp_path):
     check("back", r_p_o, 1); check("overridden 2", s_p_o, 1);""")  # fmt: skip
 
 
+@needs_simulator
+def test_a_synchronised_active_low_load_stays_off_after_reset(tmp_path):
+    attrs = 'IN: "port: d", LOAD: "port%s: ld", OUT: "port:", CLK: "port: clk_core"'
+    project = fields_ip(
+        f'A: {{ bits: "3:0", sw: RW, reset: 0x5, attrs: {{ {attrs % " activelow"} }} }}',
+        f'B: {{ bits: "7:4", sw: RW, reset: 0x6, attrs: {{ {attrs % ""} }} }}',
+    )
+    simulate(tmp_path, project, """\
+    rst_n = 0; ld_i = 1; d_i = 4'h0; repeat (5) @(negedge pclk);
+    rst_n = 1; repeat (5) @(negedge pclk);
+    read(0, 32'h05);
+    d_i = 4'h9; repeat (5) @(negedge pclk); ld_i = 0; repeat (5) @(negedge pclk);
+    read(0, 32'h99);""")  # fmt: skip
+
+
+# ---- 비트 구간을 적은 포트 -----------------------------------------------
+SHARED = [
+    'A: { bits: "3:0", sw: RW, reset: 0x5, attrs: { IN: "port: d[7:4]", LOAD: "port: go[1]", '
+    'OUT: "port: q[3:0]" } }',
+    'B: { bits: "7:4", sw: RW, reset: 0xA, attrs: { IN: "port: d[3:0]", '
+    'LOAD: "port activelow: go[0]", OUT: "port: q[8:5]" } }',
+    'C: { bits: "8", sw: RW, attrs: { OUT: "port: q[4]", OVR_EN: "port: oe[0]", '
+    'OVR_VAL: "port: ov[0]" } }',
+    'D: { bits: "17:16", sw: RO, attrs: { IN: "port: d[5:4]" } }',
+]
+
+
+@needs_simulator
+@pytest.mark.parametrize("clock", ["", ', CLK: "port: clk_core"'])
+def test_port_ranges_are_merged_into_one_port(tmp_path, clock):
+    project = fields_ip(*(line.replace(" } }", f"{clock} }} }}") for line in SHARED))
+    wait = "repeat (4) @(negedge pclk); repeat (4) @(posedge clk_core_i); #1;" if clock else "#1;"
+    simulate(tmp_path, project, f"""\
+    go_i = 2'b01; d_i = 8'h00; repeat (4) @(negedge pclk);
+    write(0, 32'h1a5); {wait} check("written", q_o, 9'b1010_1_0101);
+    d_i = 8'h3c; go_i = 2'b11; repeat (4) @(negedge pclk); go_i = 2'b01; {wait}
+    check("A loads d[7:4]", q_o, 9'b1010_1_0011);
+    go_i = 2'b00; repeat (4) @(negedge pclk); go_i = 2'b01; {wait}
+    check("B loads d[3:0]", q_o, 9'b1100_1_0011);
+    read(0, 32'h3_01c3);
+    oe_i = 1; ov_i = 0; {wait} check("override", q_o, 9'b1100_0_0011);""")  # fmt: skip
+    found = shapes(sv_regblock(project, "m"))
+    assert found["q_o"] == ("output", "[8:0]") and found["d_i"] == ("input", "[7:0]")
+    assert found["go_i"] == ("input", "[1:0]") and found["ov_i"] == ("input", "")
+
+
+@needs_simulator
+def test_arrays_can_take_a_part_of_a_port(tmp_path):
+    project = fields_ip(
+        '"t[0]": { bits: "2:0", sw: RW, attrs: { IN: "port: d[6:1]", LOAD: "port: go", '
+        'OUT: "port: q[6:1]" } }',
+        '"t[1]": { bits: "5:3", sw: RW, attrs: { IN: "port: d[6:1]", LOAD: "port: go", '
+        'OUT: "port: q[6:1]" } }',
+        'A: { bits: "8", sw: RW, attrs: { IN: "port: d[0]", LOAD: "port: go", '
+        'OUT: "port: q[0]" } }',
+    )
+    simulate(tmp_path, project, """\
+    write(0, 32'h115); check("written", q_o, 7'b010_101_1);
+    d_i = 7'b110_001_0; go_i = 1; @(negedge pclk); go_i = 0;
+    check("loaded", q_o, 7'b110_001_0); read(0, 32'h31);""")  # fmt: skip
+
+
+def test_a_one_bit_group_connects_to_a_plain_port():
+    project = fields_ip('"k[0]": { bits: "0", sw: RO, attrs: { IN: "port:" } }')
+    project.config.rtl = rtl_config()
+    rtl = sv_regblock(project, "m")
+    assert shapes(rtl)["k_i"] == ("input", "") and "k_i[" not in rtl
+
+
 # ---- 여러 비트짜리 배열 --------------------------------------------------
 def gear(attrs, resets=(0x5, 0x2)):
     """3비트 필드 tx_gear[0]은 레지스터 A에, tx_gear[1]은 B에 있다."""
@@ -543,6 +612,7 @@ def test_only_written_ports_exist():
         ([x % "port: s[0:0]" for x in ARRAY], {}, "s"),
         (['"k[0][1:0]": { bits: "1:0", sw: RO, attrs: { IN: "port:" } }',
           '"k[1:0]": { bits: "3:2", sw: RO, attrs: { IN: "port:" } }'], {}, "대괄호 수"),
+        (['A: { bits: "0", sw: RW, attrs: { OUT: "port: x[1]" } }'], {}, "비트 구간"),
         ([f'"k[{n}]": {{ bits: "{n}", sw: RW, attrs: {{ OUT: "port:", MUX: "port: s[1][0:0]" }} }}'
           for n in range(2)], {}, "선택 신호"),
     ],

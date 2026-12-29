@@ -71,7 +71,7 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 | 라벨 | 타입 | 입력 예 | 의미 | 적용 객체 |
 |---|---|---|---|---|
 | `Input Value` | [Net](#36-port-계열) | `port:` | 하드웨어가 field에 넣는 값 | field |
-| `Output Port` | [Port](#36-port-계열) | `port: enable_o` | field 값을 내보내는 포트 | field |
+| `Output Port` | [Port](#36-port-계열) | `port: enable_o`, `port: ctrl[7:4]` | field 값을 내보내는 포트 | field |
 | `Load Enable` | [NetWithActive](#36-port-계열) | `port activelow:` | 하드웨어 입력을 field에 싣는 enable | field |
 | `Clock Domain` | [Port](#36-port-계열) | `port: clk_core` | field의 클럭 도메인 | field |
 
@@ -130,7 +130,7 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 | [Boolean](#boolean) | `true`, `false` | 참/거짓 | `false` |
 | [Volatile](#volatile) | `0`, `1`, `true`, `false`, `calculate` | 참/거짓/계산 | 미지정 |
 | [Access](#access) | `RW`, `RO`, `W1C` … | 읽기·쓰기 요소 5개 | 미지정 |
-| [Port 계열](#36-port-계열) 3종 | `port: x`, `field: r.f`, `number: 3` … | (종류, 수식어, 인자) | 연결 없음 |
+| [Port 계열](#36-port-계열) 3종 | `port: x`, `port: x[7:4]`, `field: r.f`, `number: 3` … | (종류, 수식어, 인자, 포트의 비트 구간) | 연결 없음 |
 | [Identifier](#identifier) | `control_register`, `key[127:96]`, `test[3][4]` | 이름, 배열 번호들, 비트 구간 | 미지정 |
 | [String](#string) | 자유 텍스트 | 문자열 | 미지정 |
 | [Type](#38-type) | `addressmap`, `register`, `configuration`, `status`, `constant` | 객체 종류 | 오류 |
@@ -227,8 +227,9 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 |---|---|:-:|:-:|:-:|
 | `port:` | 포트를 만든다. 이름은 자동 | ○ | ○ | ○ |
 | `port: name` | basename이 `name`인 포트를 만든다 | ○ | ○ | ○ |
+| `port: name[7:4]` | 포트 `name`의 비트 7:4에 연결. `Clock Domain`에는 쓸 수 없다 | ○ | ○ | ○ |
 | `port activelow:` | active low 포트 | | | ○ |
-| `port activelow: name` | 이름을 지정한 active low 포트 | | | ○ |
+| `port activelow: name` | 이름을 지정한 active low 포트. 비트 구간도 붙일 수 있다 | | | ○ |
 | `field: reg1.field1` | 다른 field의 값에 연결 | | ○ | ○ |
 | `field: field1` | 같은 register 안의 다른 field에 연결 | | ○ | ○ |
 | `field: key` | [나눠 적은 field](#register보다-넓은-field) 전체에 연결 | | ○ | ○ |
@@ -245,6 +246,22 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 - 여러 register에 나눠 적은 field에 `field: 이름`을 적으면 register마다 다른 field를 가리킬 수 있다. 같은 값이어야 하는 열에서는 가리키는 field가 같아야 한다.
 - 교차 참조는 아직 나오지 않은 행을 가리킬 수 있다. 시트를 모두 읽은 뒤에 연결한다. **[해석]**
 - 콜론 뒤의 공백은 있어도 되고 없어도 된다. **[해석]**
+
+포트의 비트 구간:
+
+`port: 이름[msb:lsb]`는 포트의 한 부분에 연결한다. 한 비트는 `이름[3]`으로 적는다. **이름이 같은 구간들은 RTL에서 포트 하나로 합친다.**
+
+| Identifier | Position | Output Port |
+|---|---|---|
+| `mode` | `[3:0]` | `port: ctrl[3:0]` |
+| `speed` | `[7:4]` | `port: ctrl[7:4]` |
+
+위의 두 field는 출력 포트 `ctrl[7:0]` 하나로 나간다. `Input Value`, `Load Enable`, `Override Enable`, `Override Value`도 같다. 이 네 열은 모두 입력 포트이므로 서로 한 포트를 나눠 쓸 수 있다.
+
+- 구간의 폭은 연결하는 신호의 폭과 같아야 한다. `Load Enable`과 `Override Enable`은 1비트다. 나눠 적은 field와 배열에서는 전체 폭이다.
+- 0번 비트부터 가장 큰 비트까지 같은 addressmap 안에 빠짐없이 적혀 있어야 한다.
+- 출력 포트의 비트는 겹칠 수 없다. 입력 포트는 같은 비트를 여러 field가 받아도 된다.
+- 한 포트를 구간을 적은 것과 적지 않은 것으로 섞어 쓸 수 없다.
 
 사용 열:
 
@@ -425,7 +442,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 `port: 이름` 또는 `field: register.field`로 적는다. 같은 register 안의 field와 나눠 적은 field는 `field: 이름`으로 적는다. **폭이 이 속성을 적은 field의 폭과 같아야 한다.** `Mux Selection`과 함께 쓰면 개별 field가 아니라 출력 포트의 폭과 같아야 한다.
 
-- `port:`에 `port: ovr_val[4:0]`처럼 비트 폭을 적을 수 있다. 적지 않으면 맞춰야 하는 폭을 그대로 따른다. **[해석]**
+- `port:`에 `port: ovr_val[4:0]`처럼 비트 구간을 적을 수 있다. 규칙은 [Port 계열](#36-port-계열)의 비트 구간과 같다. 적지 않으면 맞춰야 하는 폭을 그대로 따른다. **[해석]**
 - 쓸 수 없는 표기는 `Override Enable`과 같다. **[해석]**
 
 ---
@@ -585,15 +602,18 @@ _LOW = {("port", "activelow")}
 _REF = {("field", None), ("field", "activelow")}
 _NUM = {("number", None)}
 
-def connection(allowed):                      # (종류, 수식어, 인자)
+def connection(allowed, ranged=True):         # (종류, 수식어, 인자, 포트의 비트 구간 또는 None)
     def parse(s):
         m = re.fullmatch(r"([a-z]+)(?:\s+([a-z]+))?\s*:\s*(.*)", s, re.I)
         key = (m[1].lower(), m[2].lower() if m[2] else None) if m else None
         if key not in allowed:
             raise ValueError(f"허용되지 않는 연결: {s!r}")
         kind, modifier = key
-        arg = m[3].strip()
-        if kind == "port":
+        arg, bits = m[3].strip(), None
+        p = re.fullmatch(r"([^\[\]\s]+)(\[[^\[\]]*\])?", arg)
+        if kind == "port" and ranged and p:
+            arg, bits = identifier(p[1]), p[2] and position(p[2])
+        elif kind == "port":
             arg = identifier(arg) if arg else None
         elif kind == "number":
             arg = integer(arg)
@@ -601,10 +621,11 @@ def connection(allowed):                      # (종류, 수식어, 인자)
             arg = tuple(identifier(p) for p in arg.split("."))
             if len(arg) > 2:
                 raise ValueError(f"reg.field 꼴이 아님: {s!r}")
-        return kind, modifier, arg
+        return kind, modifier, arg, bits
     return parse
 
 port = connection(_PORT)
+clock = connection(_PORT, ranged=False)
 net = connection(_PORT | _REF | _NUM)
 net_with_active = connection(_PORT | _LOW | _REF | _NUM)
 
@@ -624,7 +645,7 @@ def override_value(s):                        # (종류, 이름 또는 경로, �
     m = re.fullmatch(r"port\s*:\s*([^\[\]\s]+)(\[[^\[\]]*\])?", s, re.I)
     if m:
         return "port", identifier(m[1]), m[2] and position(m[2])
-    kind, _, path = connection({("field", None)})(s)
+    kind, _, path, _ = connection({("field", None)})(s)
     return kind, path, None
 
 def override_enable(s):
@@ -647,7 +668,8 @@ _BY_TYPE = [
     (boolean, "Return To Zero"),
     (volatile, "Hardware Volatile"),
     (access, "Access"),
-    (port, "Clock Domain, Output Port"),
+    (clock, "Clock Domain"),
+    (port, "Output Port"),
     (net, "Input Value"),
     (net_with_active, "Load Enable"),
     (str, "Title, Description"),

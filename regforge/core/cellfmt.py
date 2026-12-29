@@ -143,8 +143,8 @@ _REF = {("field", None), ("field", "activelow")}
 _NUM = {("number", None)}
 
 
-def _connection(allowed: set) -> Callable[[str], tuple]:
-    """(종류, 수식어, 인자)를 돌려주는 파서를 만든다."""
+def _connection(allowed: set, ranged: bool = True) -> Callable[[str], tuple]:
+    """(종류, 수식어, 인자, 포트의 비트 구간 또는 None)을 돌려주는 파서를 만든다."""
 
     def parse(s: str) -> tuple:
         m = re.fullmatch(r"([a-z]+)(?:\s+([a-z]+))?\s*:\s*(.*)", s, re.I)
@@ -153,7 +153,10 @@ def _connection(allowed: set) -> Callable[[str], tuple]:
             raise ValueError(f"허용되지 않는 연결: {s!r}")
         kind, modifier = key
         arg: Any = m[3].strip()
-        if kind == "port":
+        bits = None
+        if kind == "port" and ranged and (p := re.fullmatch(r"([^\[\]\s]+)(\[[^\[\]]*\])?", arg)):
+            arg, bits = identifier(p[1]), p[2] and position(p[2])
+        elif kind == "port":
             arg = identifier(arg) if arg else None
         elif kind == "number":
             arg = integer(arg)
@@ -161,12 +164,13 @@ def _connection(allowed: set) -> Callable[[str], tuple]:
             arg = tuple(identifier(part) for part in arg.split("."))
             if len(arg) > 2:
                 raise ValueError(f"reg.field 꼴이 아님: {s!r}")
-        return kind, modifier, arg
+        return kind, modifier, arg, bits
 
     return parse
 
 
 port = _connection(_PORT)
+clock = _connection(_PORT, ranged=False)
 net = _connection(_PORT | _REF | _NUM)
 net_with_active = _connection(_PORT | _LOW | _REF | _NUM)
 _field_ref = _connection({("field", None)})
@@ -192,7 +196,7 @@ def override_value(s: str) -> tuple:
     """(종류, 이름 또는 경로, 비트 구간 또는 None)."""
     if m := re.fullmatch(r"port\s*:\s*([^\[\]\s]+)(\[[^\[\]]*\])?", s, re.I):
         return "port", identifier(m[1]), m[2] and position(m[2])
-    kind, _, path = _field_ref(s)
+    kind, _, path, _ = _field_ref(s)
     return kind, path, None
 
 
@@ -219,7 +223,7 @@ COLUMNS: dict[str, Callable[[str], Any]] = {
     "Input Value": net,
     "Output Port": port,
     "Load Enable": net_with_active,
-    "Clock Domain": port,
+    "Clock Domain": clock,
     "Title": str,
     "Description": str,
     "Mux Selection": mux_selection,

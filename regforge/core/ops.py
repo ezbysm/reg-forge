@@ -102,7 +102,7 @@ def edit_cells(
 
 # ==== 칸 하나 바꾸기 ======================================================
 _EXAMPLES = {
-    "port": "port: 이름",
+    "port": "port: 이름, port: 이름[7:4]",
     "net": "port: 이름, field: 레지스터.필드",
     "net_active": "port: 이름, port activelow: 이름",
     "mux": "port: sel[1:0]",
@@ -212,7 +212,7 @@ def parse_attr(attr: AttrDef, text: str) -> Any:
             raise CellError("허용 값: true false calculate") from None
     if attr.type in SIGNAL_TYPES or attr.type == "bits":
         parser = {
-            "port": cellfmt.port,
+            "port": cellfmt.clock if attr.key == "CLK" else cellfmt.port,
             "net": cellfmt.net,
             "net_active": cellfmt.net_with_active,
             "mux": cellfmt.mux_selection,
