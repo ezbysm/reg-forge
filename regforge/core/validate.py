@@ -319,7 +319,7 @@ class PortUse:
 def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], list[PortUse]]:
     """(방향, 이름) → 쓰는 곳들. 비트 구간을 적은 곳이 하나라도 있는 포트만 돌려준다."""
     found: dict[tuple[str, str], list[PortUse]] = {}
-    seen = set()  # 묶음이 함께 쓰는 포트는 한 번만 센다
+    whole: dict[tuple[str, str], bool] = {}  # 묶음이 함께 쓰는 포트는 한 번만 센다
     for reg in sorted(regmap.registers, key=attrgetter("offset")):
         for fld in reg.fields:
             parts = split_name(fld.name) if fld.name[-1:] == "]" else None
@@ -331,11 +331,14 @@ def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], 
                 name, bits = signal[2:] if len(signal) == 4 else signal[1:]
                 if name is None:
                     continue
-                shared = group if group and (key in WHOLE_KEYS or not group.is_muxed) else None
-                if shared and (shared.name, key) in seen:
+                if group and (group.name, key) not in whole:
+                    whole[group.name, key] = key[:3] == "OVR" or is_whole(group, key)
+                    is_first = True
+                else:
+                    is_first = False
+                shared = group if group and whole[group.name, key] else None
+                if shared and not is_first:
                     continue
-                if shared:
-                    seen.add((shared.name, key))
                 width = shared.width if shared else 0 if "BITS" in fld.bad else fld.width
                 needed = 1 if key in ("LOAD", "OVR_EN") else width
                 use = PortUse((reg, fld), key, bits, needed)
@@ -372,6 +375,21 @@ def port_problems(direction: str, name: str, uses: list[PortUse]) -> list[tuple[
             return [("E-PORT-BITS", use, f"포트 비트 겹침 {both}")]
         expected = max(expected, msb + 1)
     return []
+
+
+def is_whole(group: Group, key: str) -> bool:
+    """key 열이 묶음 전체의 연결 하나인지. 아니면 필드마다 따로 연결한다.
+
+    MUX가 없으면 모두 같은 값을 적고, 구간이 있으면 전체 폭일 때 하나로 본다.
+    """
+    if group.is_muxed:
+        return key in WHOLE_KEYS
+    signals = {connection(r, f, key) for r, f in group.members}
+    if len(signals) > 1:
+        return False
+    signal = next(iter(signals))
+    bits = signal[-1] if signal and signal is not BAD and signal[0] == "port" else None
+    return key in ("LOAD", "OVR_EN") or not bits or bits[0] - bits[1] + 1 == group.width
 
 
 def signal_name(name: str, numbers: Number, bits: tuple[int, int] | None = None) -> str:
@@ -608,11 +626,14 @@ class _MapCheck(_Reporter):
     # ---- 묶음 ----
     def group(self, group: Group) -> None:
         first, lanes = group.members[0], group.lanes()
-        keys = ["CLK", "OUT", "OVR_EN", "OVR_VAL"]
-        if not group.is_muxed:
-            keys += ["IN", "LOAD"]
-        for key in keys:
-            if len({connection(r, f, key) for r, f in group.members}) > 1:
+        for key in ("CLK", "OUT", "OVR_EN", "OVR_VAL", "IN"):
+            if key == "IN" and group.is_muxed:
+                continue  # 필드마다 따로 받는다
+            if key in ("IN", "OUT") and not group.is_muxed:
+                # 조각마다 다르게 연결할 수 있다. 일부만 비우면 빠뜨린 것으로 본다
+                if len({parsed(f, key) is None for _, f in group.members}) > 1:
+                    self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
+            elif len({connection(r, f, key) for r, f in group.members}) > 1:
                 self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
         if len(group.signals - {-1}) > 1:
             self.report("E-GROUP-DIFF", *first, "묶음 값 다름 MUX")

@@ -108,6 +108,10 @@ module {{ name }} (
 {% if assigns %}
 
   // 출력 포트
+{% for width, wire, expression in pieces %}
+  logic [{{ width - 1 }}:0] {{ wire }};
+  assign {{ wire }} = {{ expression }};
+{% endfor %}
 {% for port, value in assigns %}
   assign {{ port }} = {{ value }};
 {% endfor %}

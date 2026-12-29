@@ -390,8 +390,8 @@ def test_an_array_is_overridden_and_referenced_as_a_whole():
     assert set(ids(gear(*members, attrs=attrs % 2))) == {"E-OVR-WIDTH"}
 
 
-def test_members_of_an_array_share_their_port():
-    lines = [f'"t[{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, attrs: {{ OUT: "port: {p}" }} }}'
+def test_members_of_an_array_share_their_clock():
+    lines = [f'"t[{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, attrs: {{ CLK: "port: {p}" }} }}'
              for n, p in enumerate("ab")]  # fmt: skip
     assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]
 
@@ -598,7 +598,7 @@ def test_a_group_uses_its_range_once_and_as_a_whole():
     split = gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ OUT: "port: x[5:0]" }')
     assert ids(split) == []
     assert ids(gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ OUT: "port: x[2:0]" }')) == [
-        "E-PORT-WIDTH"
+        "E-PORT-BITS"  # 조각마다 폭은 맞지만 출력이 겹친다
     ]
     assert "E-PORT-BITS" not in ids(ip("x"))  # 구간이 하나도 없으면 전과 같다
 
@@ -610,3 +610,63 @@ def test_a_clock_cannot_have_a_range():
 
 def test_a_mistyped_port_does_not_make_the_other_bits_look_missing():
     assert ids(pins("OUT", ("3:0", "x[7:4]"), ("7:4", "x[3:0"))) == ["E-VALUE-FORMAT"]
+
+
+# ---- 조각마다 다른 연결 --------------------------------------------------
+def wide(key, low, high, extra=""):
+    """test[31:0]은 레지스터 R에, test[47:32]는 S에 있다. key 열에 low, high를 적는다."""
+
+    def line(name, bits, value):
+        return rw(name, bits, f'{{ {extra}{key}: "{value}" }}' if value else "{}")
+
+    return two_registers([line("test[31:0]", "31:0", low)], [line("test[47:32]", "15:0", high)])
+
+
+LOADED = 'LOAD: "port: ld", '
+
+
+@pytest.mark.parametrize(
+    ("key", "low", "high", "extra"),
+    [
+        ("IN", "port: in[31:0]", "port: in[47:32]", LOADED),
+        ("IN", "port: in[47:16]", "port: in[15:0]", LOADED),  # 위치는 달라도 된다
+        ("IN", "port: in[31:0]", "port: in[15:0]", LOADED),  # 입력은 함께 받아도 된다
+        ("IN", "port: a[31:0]", "port: b[15:0]", LOADED),
+        ("IN", "port: a", "port: b", LOADED),
+        ("IN", "port: in[31:0]", "number: 3", LOADED),
+        ("IN", "port: in[47:0]", "port: in[47:0]", LOADED),  # 모두 전체를 적은 것
+        ("IN", "port:", "port:", LOADED),
+        ("LOAD", "port: ld[0]", "port: ld[1]", 'IN: "port:", '),
+        ("LOAD", "port: ld[0]", "port activelow: other", 'IN: "port:", '),
+        ("OUT", "port: out[47:16]", "port: out[15:0]", ""),
+        ("OUT", "port: a", "port: b", ""),
+    ],
+)
+def test_pieces_of_a_field_may_connect_differently(key, low, high, extra):
+    assert ids(wide(key, low, high, extra)) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "low", "high", "expected"),
+    [
+        ("IN", "port: in[31:0]", "port: in[40:32]",
+         ("E-PORT-WIDTH", "S.test[47:32]", "포트 구간과 폭 다름 in[40:32] · 16비트여야 함")),
+        ("IN", "port: in[47:0]", "port: in[47:32]",
+         ("E-PORT-WIDTH", "R.test[31:0]", "포트 구간과 폭 다름 in[47:0] · 32비트여야 함")),
+        ("IN", "port: in[31:0]", "port: in[48:33]",
+         ("E-PORT-BITS", "R.test[31:0]", "포트 비트 빠짐 in[32]")),
+        ("IN", "port: in[31:0]", "", ("E-GROUP-DIFF", "R.test[31:0]", "묶음 값 다름 IN")),
+        ("OUT", "port: out[31:0]", "port: out[31:16]",
+         ("E-PORT-BITS", "S.test[47:32]", "포트 비트 겹침 out[31:16]")),
+    ],
+)  # fmt: skip
+def test_mistakes_when_pieces_connect_differently(key, low, high, expected):
+    project = wide(key, low, high, LOADED if key == "IN" else "")
+    found = [(i.id, i.path.partition("/")[2], i.message) for i in validate(project).all]
+    assert found == [expected]
+
+
+def test_pieces_with_a_mux_still_share_their_output():
+    attrs = '{ MUX: "port: s[0:0]", OUT: "port: %s" }'
+    lines = [rw(f"t[{n}]", f"{n * 3 + 2}:{n * 3}", attrs % p) for n, p in enumerate("ab")]
+    assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]

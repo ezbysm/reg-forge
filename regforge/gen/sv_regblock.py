@@ -17,6 +17,7 @@ from regforge.core.validate import (
     Group,
     connection,
     groups_of,
+    is_whole,
     parsed,
     port_problems,
     ports_of,
@@ -130,6 +131,7 @@ class _Block:
         self.syncs: dict[str, Sync] = {}
         self.muxes: list[Mux] = []
         self.assigns: list[tuple[str, str]] = []
+        self.pieces: list[tuple[int, str, str]] = []  # 조각으로 나눠 내보낼 묶음 (폭, 이름, 식)
         self.has_once = False
 
         self.clock = self.rtl["clock"]["port"]
@@ -255,7 +257,8 @@ class _Block:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
         kind, modifier, arg, bits = connection(reg, fld, key)
         where, group = self.where(reg, fld), self.group_of(fld)
-        sliced = group is not None and not group.is_muxed and key == "IN"
+        whole = group is not None and is_whole(group, key)
+        sliced = whole and key == "IN"
         if sliced and not group.is_even:
             raise GenError(f"{where} · 대괄호 수가 다름 · regforge check 로 확인")
         dims = group.dims if sliced else ()
@@ -276,7 +279,6 @@ class _Block:
             if clock != self.clock:
                 signal = self.cross(signal, total, self.clock, literal(idle, total), "bus")
         elif kind == "port":
-            whole = group is not None and not group.is_muxed
             base = arg or self.auto_name(reg, fld, whole) + ("_load" if key == "LOAD" else "")
             signal, width = self.port("input", base, total // prod(dims) - 1, dims=dims), total
             if clock == self.clock and dims:
@@ -362,16 +364,31 @@ class _Block:
             signal, width = storage_name(reg, fld), fld.width
             signal = self.to_domain(signal, width, clock, fld.reset or 0)
         dims = group.dims if group else ()
-        if out[3]:
-            port = self.part("output", out[2], out[3], where)
-        else:
-            name = out[2] or self.auto_name(reg, fld, True)
-            port = self.port("output", name, width // prod(dims) - 1, dims=dims)
         enable, value = connection(reg, fld, "OVR_EN"), connection(reg, fld, "OVR_VAL")
         if enable and value:
             chosen = self.override(value, width, clock, where, "OVR_VAL", dims)
             signal = f"{self.override(enable, 1, clock, where, 'OVR_EN')} ? {chosen} : {signal}"
-        self.assigns.append((port, signal))
+        if group and not is_whole(group, "OUT"):
+            name = f"pieces_{group.name.lower()}"
+            self.pieces.append((width, name, signal))
+            for reg, fld in group.members:
+                msb, lsb = group.span(fld)
+                self.assigns.append((self.output_port(reg, fld), f"{name}[{msb}:{lsb}]"))
+        elif group:
+            self.assigns.append((self.output_port(reg, fld, group), signal))
+        else:
+            self.assigns.append((self.output_port(reg, fld), signal))
+
+    def output_port(self, reg: Register, fld: Field, whole: Group | None = None) -> str:
+        """필드 하나의 출력 포트. whole이면 그 묶음 전체의 포트다."""
+        out = parsed(fld, "OUT")
+        if not out:
+            raise GenError(f"{self.where(reg, fld)} · OUT 없음 · regforge check 로 확인")
+        if out[3]:
+            return self.part("output", out[2], out[3], self.where(reg, fld))
+        width, dims = (whole.width, whole.dims) if whole else (fld.width, ())
+        name = out[2] or self.auto_name(reg, fld, whole is not None)
+        return self.port("output", name, width // prod(dims) - 1, dims=dims)
 
     def to_domain(self, signal: str, width: int, clock: str, reset: int) -> str:
         if clock == self.clock:
@@ -479,7 +496,7 @@ class _Block:
             "in_reset": f"!{self.reset}" if low else self.reset,
             "address_width": self.address_width, "ports": list(self.ports.values()),
             "stores": self.stores, "wires": self.wires, "syncs": list(self.syncs.values()),
-            "muxes": self.muxes, "assigns": self.assigns, "reads": reads,
+            "muxes": self.muxes, "assigns": self.assigns, "pieces": self.pieces, "reads": reads,
             "registers": self.registers,
         }  # fmt: skip
 

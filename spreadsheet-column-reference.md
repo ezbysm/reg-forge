@@ -243,7 +243,7 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 - `number:`의 인자는 [Integer](#integer)와 같은 네 형식을 받는다.
 - **같은 register 안의 field를 가리킬 때는 register 이름을 생략할 수 있다.** 다른 register의 field는 `register.field`로 적는다.
 - 이름만 적은 것이 같은 register의 field이면서 나눠 적은 field의 이름이기도 하면 어느 쪽인지 알 수 없으므로 오류다. `register.field`로 적는다.
-- 여러 register에 나눠 적은 field에 `field: 이름`을 적으면 register마다 다른 field를 가리킬 수 있다. 같은 값이어야 하는 열에서는 가리키는 field가 같아야 한다.
+- 여러 register에 나눠 적은 field에 `field: 이름`을 적으면 register마다 다른 field를 가리킬 수 있다. 같은 값이어야 하는 열(`Override Enable`, `Override Value`)에서는 가리키는 field가 같아야 한다.
 - 교차 참조는 아직 나오지 않은 행을 가리킬 수 있다. 시트를 모두 읽은 뒤에 연결한다. **[해석]**
 - 콜론 뒤의 공백은 있어도 되고 없어도 된다. **[해석]**
 
@@ -258,7 +258,7 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 
 위의 두 field는 출력 포트 `ctrl[7:0]` 하나로 나간다. `Input Value`, `Load Enable`, `Override Enable`, `Override Value`도 같다. 이 네 열은 모두 입력 포트이므로 서로 한 포트를 나눠 쓸 수 있다.
 
-- 구간의 폭은 연결하는 신호의 폭과 같아야 한다. `Load Enable`과 `Override Enable`은 1비트다. 나눠 적은 field와 배열에서는 전체 폭이다.
+- 구간의 폭은 연결하는 신호의 폭과 같아야 한다. `Load Enable`과 `Override Enable`은 1비트다. [나눠 적은 field](#register보다-넓은-field)와 배열은 조각마다 자기 폭의 구간을 적거나, 모든 조각에 전체 폭의 구간을 똑같이 적는다.
 - 0번 비트부터 가장 큰 비트까지 같은 addressmap 안에 빠짐없이 적혀 있어야 한다.
 - 출력 포트의 비트는 겹칠 수 없다. 입력 포트는 같은 비트를 여러 field가 받아도 된다.
 - 한 포트를 구간을 적은 것과 적지 않은 것으로 섞어 쓸 수 없다.
@@ -298,8 +298,16 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 - `Identifier`의 구간은 전체 field에서의 위치이고, `Position`은 그 조각이 놓이는 register 안에서의 위치다. 두 폭은 같아야 한다.
 - 이름이 같은 조각들은 하나의 field다. 0번 비트부터 최상위 비트까지 빈 구간 없이 채워야 하며, 구간이 비거나 겹치면 오류다. 배열 번호가 붙은 field는 [Mux Selection](#mux-selection)의 검사 규칙을 따른다.
-- RTL 포트는 조각마다 만들지 않고 전체 폭으로 하나만 만든다. 위의 예에서는 `key[127:0]`이다.
-- 포트가 하나이므로 `Input Value`, `Output Port`, `Load Enable`, `Clock Domain`, `Override Enable`, `Override Value`는 모든 조각에서 같아야 한다. `Override Value`의 폭은 전체 field의 폭에 맞춘다. **[해석]**
+- 모든 조각에 같은 `Input Value`나 `Output Port`를 적으면, RTL 포트는 조각마다 만들지 않고 전체 폭으로 하나만 만든다. 위의 예에서는 `key[127:0]`이다.
+- **`Input Value`, `Load Enable`, `Output Port`는 조각마다 다르게 적을 수 있다.** 이때는 조각마다 따로 연결하며, 포트의 폭은 그 조각의 폭과 같아야 한다. 포트에서의 위치는 이름의 구간과 달라도 된다.
+
+  | Identifier | Position | Input Value |
+  |---|---|---|
+  | `test[31:0]` | `[31:0]` | `port: in[31:0]` |
+  | `test[47:32]` | `[15:0]` | `port: in[47:32]` |
+
+  위의 예는 입력 포트 `in[47:0]` 하나가 된다. `Input Value`와 `Output Port`를 일부 조각에만 적으면 오류다.
+- `Clock Domain`, `Override Enable`, `Override Value`는 모든 조각에서 같아야 한다. `Override Value`의 폭은 전체 field의 폭에 맞춘다. **[해석]**
 - 다른 field에서 전체를 가리킬 때는 register 이름 없이 `field: key`로 적는다.
 - 구간은 field 행에만 붙일 수 있다.
 - 한 비트짜리 조각은 `Position`과 마찬가지로 `key[32]`처럼 적는다.
@@ -331,9 +339,9 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 `Mux Selection`이 없는 배열:
 
-- `Input Value`의 포트도 출력 포트와 같은 모양이다.
+- 모든 field에 같은 `Input Value`를 적으면 그 포트도 출력 포트와 같은 모양이다. field마다 다르게 적으면 따로 연결한다.
 - 번호는 0부터 빠짐없이 한 번씩 있어야 하고, 번호마다 비트가 모두 있어야 한다.
-- 포트가 하나이므로 같은 값을 적어야 하는 열은 [나눠 적은 field](#register보다-넓은-field)와 같다. `field: 이름`은 전체를 이어 붙인 값이고 번호가 모두 0인 field가 가장 아래 비트다. `Override Value`와 `number:`의 폭도 전체 폭에 맞춘다.
+- 같은 값을 적어야 하는 열과 다르게 적을 수 있는 열은 [나눠 적은 field](#register보다-넓은-field)와 같다. `field: 이름`은 전체를 이어 붙인 값이고 번호가 모두 0인 field가 가장 아래 비트다. `Override Value`와 `number:`의 폭도 전체 폭에 맞춘다.
 
 #### 구간을 생략한 배열
 

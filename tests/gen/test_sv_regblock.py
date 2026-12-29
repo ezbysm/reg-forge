@@ -355,6 +355,53 @@ def test_arrays_can_take_a_part_of_a_port(tmp_path):
     check("loaded", q_o, 7'b110_001_0); read(0, 32'h31);""")  # fmt: skip
 
 
+def pieces(low, high):
+    """test[31:0]은 레지스터 A에, test[47:32]는 B에 있다."""
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        "    size: 0x20\n    registers:\n"
+        '      A: { offset: 0, fields: { "test[31:0]": { bits: "31:0", sw: RW, '
+        f"reset: 0x1, attrs: {{ {low} }} }} }} }}\n"
+        '      B: { offset: 4, fields: { "test[47:32]": { bits: "15:0", sw: RW, '
+        f"reset: 0x2, attrs: {{ {high} }} }} }} }}\n"
+    )
+
+
+@needs_simulator
+def test_pieces_take_their_own_part_of_the_input(tmp_path):
+    project = pieces('IN: "port: in[31:0]", LOAD: "port: ld[0]", OUT: "port:"',
+                     'IN: "port: in[47:32]", LOAD: "port: ld[1]", OUT: "port:"')  # fmt: skip
+    simulate(tmp_path, project, """\
+    in_i = 48'habcd_12345678; ld_i = 2'b01; @(negedge pclk); ld_i = 0;
+    check("low", test_o, 48'h0002_12345678);
+    ld_i = 2'b10; @(negedge pclk); ld_i = 0; check("high", test_o, 48'habcd_12345678);
+    read(0, 32'h12345678); read(4, 32'habcd);""")  # fmt: skip
+    assert shapes(sv_regblock(project, "m"))["in_i"] == ("input", "[47:0]")
+
+
+@needs_simulator
+@pytest.mark.parametrize("clock", ["", ', CLK: "port: clk_core"'])
+def test_pieces_may_be_swapped_and_overridden(tmp_path, clock):
+    both = f', LOAD: "port: ld", OVR_EN: "port: oe", OVR_VAL: "port: ov"{clock}'
+    project = pieces(f'IN: "port: in[47:16]", OUT: "port: out[47:16]"{both}',
+                     f'IN: "port: in[15:0]", OUT: "port: out[15:0]"{both}')  # fmt: skip
+    wait = "repeat (5) @(negedge pclk); repeat (4) @(posedge clk_core_i); #1;" if clock else ""
+    simulate(tmp_path, project, f"""\
+    in_i = 48'h12345678_abcd; ld_i = 1; @(negedge pclk); {wait} ld_i = 0; @(negedge pclk); {wait}
+    read(0, 32'h12345678); read(4, 32'habcd); check("out", out_o, 48'h12345678_abcd);
+    ov_i = 48'h1111_22222222; oe_i = 1; #1
+    check("override", out_o, 48'h22222222_1111);""")  # fmt: skip
+
+
+def test_pieces_on_separate_ports_have_their_own_width():
+    project = pieces('IN: "port: a", LOAD: "port: ld", OUT: "port: x"',
+                     'IN: "port: b", LOAD: "port: ld", OUT: "port: y"')  # fmt: skip
+    project.config.rtl = rtl_config()
+    found = shapes(sv_regblock(project, "m"))
+    assert found["a_i"] == ("input", "[31:0]") and found["x_o"] == ("output", "[31:0]")
+    assert found["b_i"] == ("input", "[15:0]") and found["y_o"] == ("output", "[15:0]")
+
+
 def test_a_one_bit_group_connects_to_a_plain_port():
     project = fields_ip('"k[0]": { bits: "0", sw: RO, attrs: { IN: "port:" } }')
     project.config.rtl = rtl_config()
