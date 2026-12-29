@@ -78,6 +78,11 @@ DEFAULT_VIEWS = {
 }
 
 
+def allows_line_breaks(attr: AttrDef) -> bool:
+    """값에 줄바꿈을 쓸 수 있는 열. Description과, 설정에서 더한 글자 열."""
+    return attr.key == "DESC" or (attr.type == "text" and attr not in BUILTIN)
+
+
 class Registry:
     """내장 속성 뒤에 공용 설정의 사용자 속성을 붙인 순서 있는 목록."""
 

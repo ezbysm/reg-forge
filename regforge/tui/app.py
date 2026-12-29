@@ -17,11 +17,12 @@ from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Input, Static
+from textual.widgets import Input, Static, TextArea
 
 from regforge import gen
 from regforge.core import autosave, cells, io_table, ops, textops
 from regforge.core import project as projects
+from regforge.core.attrs import allows_line_breaks
 from regforge.core.diff import diff_lines
 from regforge.core.io_yaml import LoadError, dumps, loads
 from regforge.core.model import Project
@@ -41,9 +42,9 @@ from .filemenu import FileMenu
 from .grid import Grid, Header
 from .keyinput import translate
 from .keymap import COMMANDS, KEYS, NORMAL, VISUAL, is_prefix
-from .panels import Confirm, ListScreen, PropertyPanel
+from .longedit import NEW_LINE, LongEditor
+from .panels import PANEL_WIDTH, Confirm, ListScreen, PropertyPanel
 
-PANEL_WIDTH = 40
 IP_SUFFIX = ".reg.yaml"
 OVERLAY_BELOW = 100  # 이보다 좁으면 속성 패널을 표 위에 겹친다
 AUTOSAVE_SECONDS = 30
@@ -62,6 +63,12 @@ class RegForgeApp(App, inherit_bindings=False):
     Grid {{ height: 1fr; background: {theme.BG}; overflow-x: hidden; overflow-y: scroll; }}
     Grid.blank {{ overflow-y: hidden; }}
     #panel {{ dock: right; width: {PANEL_WIDTH}; background: {theme.BAR}; display: none; }}
+    #panel {{
+        overflow-x: hidden; scrollbar-size-vertical: 1; scrollbar-background: {theme.BAR};
+        scrollbar-background-hover: {theme.BAR}; scrollbar-background-active: {theme.BAR};
+        scrollbar-color: {theme.DIM}; scrollbar-color-hover: {theme.DIM};
+        scrollbar-color-active: {theme.TEXT};
+    }}
     #panel.overlay {{ layer: overlay; margin: 2 0 2 0; }}
     #line {{ height: 1; background: {theme.BG}; }}
     #prompt {{ width: 1; }}
@@ -70,6 +77,11 @@ class RegForgeApp(App, inherit_bindings=False):
         layer: overlay; display: none; height: 1; padding: 0;
         background: {theme.EDITOR_BG}; color: {theme.TEXT};
         border-left: outer {theme.CYAN}; border-right: outer {theme.CYAN};
+    }}
+    #window {{
+        layer: overlay; display: none; padding: 0 1; color: {theme.TEXT};
+        background: {theme.EDITOR_BG}; border: round {theme.CYAN};
+        border-title-color: {theme.CYAN}; border-subtitle-color: {theme.DIM};
     }}
     ListScreen, ColumnPopup, Confirm {{ align: center middle; background: {theme.BG} 60%; }}
     #list, #popup {{
@@ -110,7 +122,7 @@ class RegForgeApp(App, inherit_bindings=False):
         self._last_block_key = 0.0
 
         self.header, self.grid, self.panel = Header(), Grid(), PropertyPanel()
-        self.editor, self.command = CellEditor(), CommandInput()
+        self.editor, self.window, self.command = CellEditor(), LongEditor(), CommandInput()
 
     def compose(self) -> ComposeResult:
         yield Bar(lambda: self.top_bar(), "top")
@@ -125,6 +137,7 @@ class RegForgeApp(App, inherit_bindings=False):
             yield Static("", id="prompt", markup=False)
             yield self.command
         yield self.editor
+        yield self.window
 
     def on_mount(self) -> None:
         self.grid.focus()
@@ -134,8 +147,11 @@ class RegForgeApp(App, inherit_bindings=False):
             self.say(f"{self.session.project.path.name}{self.unread_note()}", "error")
         self.offer_recovery()
 
-    def on_resize(self) -> None:
-        self.panel.set_class(self.size.width < OVERLAY_BELOW, "overlay")
+    def on_resize(self, event: events.Resize) -> None:
+        # self.size는 이 다음에야 바뀐다
+        self.panel.set_class(event.size.width < OVERLAY_BELOW, "overlay")
+        if self.window.current:
+            self.window.fit_screen(event.size)
         self.call_after_refresh(self.refresh_all)
 
     # ==== 그리기 ==========================================================
@@ -228,14 +244,15 @@ class RegForgeApp(App, inherit_bindings=False):
         if self.file_menu:
             return self.file_menu.bar(self.size.width)
         modes = {"normal": "NORMAL", "line": "VISUAL LINE", "block": "VISUAL BLOCK"}
-        if self.editor.edit:
+        editing = self.editor.edit or self.window.current
+        if editing:
             mode = (" -- INSERT -- ", theme.insert_mode)
         else:
             mode = (f" {modes[self.mode]} ", theme.reverse_bar)
         unit = (" 셀 ", theme.unit_cell) if self.ui.unit == "cell" else (" 문자 ", theme.unit_char)
         parts: list[Any] = [mode, unit, " "]
-        if self.editor.edit:
-            parts.append(self.editor.edit.note)
+        if editing:
+            parts.append(editing.note)
         elif self.mode != "normal":
             parts.append(self.selection_note())
         elif self.message:
@@ -326,6 +343,10 @@ class RegForgeApp(App, inherit_bindings=False):
             return False
         if self.editor.edit:
             await self.type_into(self.editor, event, self.commit_edit, self.cancel_edit)
+        elif self.window.current and event.key in NEW_LINE:
+            self.window.new_line()
+        elif self.window.current:
+            await self.type_into(self.window, event, self.commit_edit, self.cancel_edit)
         elif self.prompt:
             await self.type_command(event)
         elif self.focused is self.panel:
@@ -351,7 +372,7 @@ class RegForgeApp(App, inherit_bindings=False):
 
     async def type_into(
         self,
-        field: Input,
+        field: Input | TextArea,
         event: events.Key,
         submit: Callable[[], None],
         cancel: Callable[[], None],
@@ -361,7 +382,7 @@ class RegForgeApp(App, inherit_bindings=False):
             self.guard(special[event.key])
         elif event.is_printable:
             await field._on_key(event)
-        else:  # 화살표, Backspace 등은 Input의 키 표를 따른다
+        else:  # 화살표, Backspace 등은 입력창의 키 표를 따른다
             self.screen.set_focus(field)
             await self._check_bindings(event.key)
 
@@ -697,14 +718,21 @@ class RegForgeApp(App, inherit_bindings=False):
         self.update_preview(edit.initial)
         self.refresh_bars()
 
-    def commit_edit(self) -> None:
+    def close_editor(self) -> tuple[Edit, str] | None:
+        """열려 있는 편집을 닫는다. (편집, 입력한 값)."""
         if edit := self.editor.close():
+            return edit, self.editor.value
+        return self.window.close()
+
+    def commit_edit(self) -> None:
+        if closed := self.close_editor():
+            edit, text = closed
             self.preview = {}
             self.return_focus()
-            self.guard(edit.commit, self.editor.value)
+            self.guard(edit.commit, text)
 
     def cancel_edit(self) -> None:
-        if self.editor.close():
+        if self.close_editor():
             self.preview = {}
             self.return_focus()
             self.leave_selection()
@@ -723,15 +751,17 @@ class RegForgeApp(App, inherit_bindings=False):
         self.preview = edit.preview(text) if edit and edit.preview else {}
         self.grid.refresh()
 
-    def edit_from_panel(self, key: str | None) -> None:
+    def edit_from_panel(self, key: str | None, long: bool = False) -> None:
         if key:
             old, self.col = self.col, key if self.layout.slot(key) else self.col
             self._editing_in_panel = True
-            if not self.edit_cell(key):
+            if not self.edit_cell(key, long=long):
                 self._editing_in_panel, self.col = False, old
 
-    def edit_cell(self, key: str, fresh: bool = False, caret: int | None = None) -> bool:
-        """칸 하나를 편집한다. fresh면 빈 칸에서 시작한다."""
+    def edit_cell(
+        self, key: str, fresh: bool = False, caret: int | None = None, long: bool = False
+    ) -> bool:
+        """칸 하나를 편집한다. fresh면 빈 칸에서 시작한다. long이면 창을 띄운다."""
         row = self.session.current
         value = cells.raw(self.session.project, row, key)
         if value is None:
@@ -744,8 +774,22 @@ class RegForgeApp(App, inherit_bindings=False):
             self.run_op(ops.op_set, Selection([row], [key]), text)
 
         note = f"{key} 편집 · Enter 확정 · Esc 취소"
-        self.open_editor(Edit(self.session.cursor, key, value, caret, commit, None, note))
+        edit = Edit(self.session.cursor, key, value, caret, commit, None, note)
+        if long or "\n" in value:  # 한 줄 입력창으로는 여러 줄을 고칠 수 없다
+            many_lines = allows_line_breaks(self.registry[key]) or "\n" in value
+            self.window.open(edit, f"{key} · {self.place_name(row)}", many_lines)
+            self.refresh_bars()
+        else:
+            self.open_editor(edit)
         return True
+
+    @staticmethod
+    def place_name(row: Row) -> str:
+        """편집 창의 제목에 쓰는 자리. 예: uart0/CTRL.EN"""
+        owner = row.inst or row.map
+        name = owner.name if owner else row.label
+        name += f"/{row.reg.name}" if row.reg else ""
+        return name + (f".{row.field.name}" if row.field else "")
 
     def edit_selection(self, change: Callable[[str], Callable[[str], str | None]], commit) -> None:
         """선택한 칸을 함께 편집한다. change(입력)(원래 값)이 미리보기 글자다."""
@@ -766,6 +810,9 @@ class RegForgeApp(App, inherit_bindings=False):
 
     def do_edit(self, _: int | None) -> None:
         self.edit_cell(self.col, caret=self.char_at() if self.ui.unit == "char" else None)
+
+    def do_edit_long(self, _: int | None) -> None:
+        self.edit_cell(self.col, long=True)
 
     def do_append(self, _: int | None) -> None:
         if self.ui.unit == "char":

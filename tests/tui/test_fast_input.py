@@ -37,6 +37,15 @@ async def test_edits_typed_at_once(running):
         assert names[:3] == ["ENABLE", "FOO", "RX_EN"] and d.here == "uart0#CTRL.FOO"
 
 
+async def test_long_text_typed_at_once(running):
+    async with running() as d:
+        await d.go("uart0#CTRL.EN", "DESC")
+        await d.command("set DESC=")
+        await burst(d, "Eabc def\rj")
+        field = d.session.project.maps["uart_map"].registers[0].fields[0]
+        assert field.description == "abc def" and d.here == "uart0#CTRL.TX_EN"
+
+
 async def test_find_and_popup_typed_at_once(running):
     async with running() as d:
         await burst(d, "/SCL_LO\rnzMgg")

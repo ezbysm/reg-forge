@@ -133,6 +133,9 @@ async def test_panel_is_an_overlay_on_a_narrow_screen(running):
     async with running(size=(90, 30)) as d:
         await d.press("K")
         assert d.app.grid.region.width == 90 and d.app.panel.region.right == 90
+        await d.pilot.resize_terminal(140, 30)
+        await d.pilot.pause(0.1)
+        assert d.app.grid.region.width == 100 and d.app.panel.region.right == 140
 
 
 async def test_filter(running):
