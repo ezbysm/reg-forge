@@ -21,9 +21,12 @@ class Port:
     name: str
     msb: int
     lsb: int
+    element: int = 0  # 배열이면 원소 하나의 폭
 
     @property
     def range(self) -> str:
+        if self.element:
+            return f"[{(self.msb + 1) // self.element - 1}:0][{self.element - 1}:0] "
         return f"[{self.msb}:{self.lsb}] " if self.msb else ""
 
 
@@ -143,10 +146,10 @@ class _Block:
         except (KeyError, IndexError, ValueError) as e:
             raise GenError(f"rtl.port_name 형식 오류: {e}") from None
 
-    def port(self, direction: str, base: str, msb: int, lsb: int = 0) -> str:
+    def port(self, direction: str, base: str, msb: int, lsb: int = 0, element: int = 0) -> str:
         affix = self.rtl[f"{direction}_affix"]
         name = f"{affix['prefix']}{base}{affix['suffix']}"
-        port, old = Port(direction, name, msb, lsb), self.ports.get(name)
+        port, old = Port(direction, name, msb, lsb, element), self.ports.get(name)
         if name in self.taken or (old and (direction == "output" or old != port)):
             raise GenError(f"포트 이름이 겹침: {name} · port: 이름 으로 다르게 지정")
         self.ports[name] = port
@@ -207,25 +210,28 @@ class _Block:
         kind, modifier, arg = parsed(fld, key)
         where, group = self.where(reg, fld), self.group_of(fld)
         sliced = group is not None and not group.is_array and key == "IN"
+        element = group.element if sliced else 0
         total = group.width if sliced else fld.width if key == "IN" else 1
         if kind == "number":
             if arg >> total:
                 raise GenError(f"{where} · {key} 값 {arg}이 폭 {total}비트를 넘음")
-            at = split_name(fld.name)[2][1] if sliced else 0
+            at = group.span(fld)[1] if sliced else 0
             width = fld.width if key == "IN" else 1
             return literal(arg >> at & (1 << width) - 1, width)
         if kind == "port":
             whole = group is not None and not group.is_array
             base = arg or self.auto_name(reg, fld, whole) + ("_load" if key == "LOAD" else "")
-            signal, width = self.port("input", base, total - 1), total
-            if clock != self.clock:
+            signal, width = self.port("input", base, total - 1, element=element), total
+            if clock == self.clock and element:
+                signal, sliced = f"{signal}[{split_name(fld.name)[2][0]}]", False
+            elif clock != self.clock:
                 signal = self.cross(signal, width, self.clock, literal(0, width), "bus")
         else:
             signal, width, _ = self.reference(arg, where)
             if width != total:
                 raise GenError(f"{where} · {key} 폭 다름 · {total}비트 필요, {width}비트")
         if sliced:
-            msb, lsb = split_name(fld.name)[2]
+            msb, lsb = group.span(fld)
             signal = f"{signal}[{msb}:{lsb}]"
         return f"~{signal}" if modifier == "activelow" else signal
 
@@ -293,10 +299,12 @@ class _Block:
         else:
             signal, width = storage_name(reg, fld), fld.width
             signal = self.to_domain(signal, width, clock, fld.reset or 0)
-        port = self.port("output", out[2] or self.auto_name(reg, fld, True), width - 1)
+        element = group.element if group else 0
+        name = out[2] or self.auto_name(reg, fld, True)
+        port = self.port("output", name, width - 1, element=element)
         enable, value = parsed(fld, "OVR_EN"), parsed(fld, "OVR_VAL")
         if enable and value:
-            chosen = self.override(value, width, clock, where, "OVR_VAL")
+            chosen = self.override(value, width, clock, where, "OVR_VAL", element)
             signal = f"{self.override(enable, 1, clock, where, 'OVR_EN')} ? {chosen} : {signal}"
         self.assigns.append((port, signal))
 
@@ -305,11 +313,14 @@ class _Block:
             return signal
         return self.cross(signal, width, clock, literal(reset, width), clock)
 
-    def override(self, signal: tuple, width: int, clock: str, where: str, key: str) -> str:
+    def override(
+        self, signal: tuple, width: int, clock: str, where: str, key: str, element: int = 0
+    ) -> str:
         kind, target, bits = signal
         if kind == "port":
             msb, lsb = bits or (width - 1, 0)
-            found, name = msb - lsb + 1, self.port("input", target, msb, lsb)
+            shape = 0 if bits else element  # 폭을 적지 않으면 출력 포트와 같은 모양
+            found, name = msb - lsb + 1, self.port("input", target, msb, lsb, shape)
         else:
             name, found, reset = self.reference(target, where)
             name = self.to_domain(name, found, clock, reset)

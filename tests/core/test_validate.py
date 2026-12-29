@@ -3,7 +3,7 @@ from helpers import ERRORS, SMALL, fields_ip
 
 from regforge.core import project as projects
 from regforge.core.io_yaml import LoadError, loads
-from regforge.core.validate import FIXED_RULES, RULES, validate
+from regforge.core.validate import FIXED_RULES, RULES, groups_of, validate
 
 
 def ids(project):
@@ -194,3 +194,58 @@ def test_declared_columns_check_their_type(tmp_path):
     loaded = projects.load_config(tmp_path / "regforge.yaml")
     assert "E-VALUE-FORMAT" not in ids(loads(text % "8", loaded))
     assert "E-VALUE-FORMAT" in ids(loads(text % "deep", loaded))
+
+
+# ---- 여러 비트짜리 배열(MUX 없음) ----------------------------------------
+def gear(*members, attrs="{}"):
+    """(이름, BITS)들로 만든 필드 줄."""
+    return fields_ip(*(f'"{n}": {{ bits: "{b}", sw: RW, attrs: {attrs} }}' for n, b in members))
+
+
+def test_numbered_fields_of_several_bits_form_an_array():
+    project = gear(("tx[0]", "2:0"), ("tx[1]", "5:3"))
+    assert ids(project) == []
+    group = groups_of(project.maps["m"])["tx"]
+    assert (group.element, group.width) == (3, 6)
+    assert [n for (n,), *_ in group.bits()] == [0, 1, 2, 3, 4, 5]
+
+
+def test_one_bit_numbered_fields_are_still_slices():
+    project = gear(("k[0]", "0"), ("k[1]", "1"))
+    group = groups_of(project.maps["m"])["k"]
+    assert ids(project) == [] and (group.element, group.width) == (0, 2)
+
+
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ([("t[0]", "2:0"), ("t[1]", "5:3"), ("t[2]", "9:6")],
+         [("E-SLICE-WIDTH", "m/R.t[2]", "배열 폭 다름 · 3비트여야 함")]),
+        ([("t[0]", "2:0"), ("t[2]", "5:3")], [("E-SLICE-GAP", "m/R.t[0]", "배열 번호 빠짐 t[1]")]),
+        ([("t[1]", "2:0")], [("E-SLICE-GAP", "m/R.t[1]", "배열 번호 빠짐 t[0]")]),
+        ([("t[0:0]", "2:0")], [("E-SLICE-WIDTH", "m/R.t[0:0]", "구간과 비트 폭 다름")]),
+        ([("t[7:0]", "7:0"), ("t[8]", "10:8")],
+         [("E-SLICE-WIDTH", "m/R.t[8]", "구간과 비트 폭 다름")]),
+        ([("t[0][2:0]", "2:0")], [("E-ARR-NOMUX", "m/R.t[0][2:0]", "선택 신호 부족")]),
+    ],
+)  # fmt: skip
+def test_mistakes_in_a_numbered_array(members, expected):
+    assert [(i.id, i.path, i.message) for i in validate(gear(*members)).all] == expected
+
+
+def test_a_mux_still_needs_the_bit_range_in_the_name():
+    project = gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ MUX: "port: s[0:0]" }')
+    assert ids(project) == ["E-SLICE-WIDTH"] * 2
+
+
+def test_an_array_is_overridden_and_referenced_as_a_whole():
+    attrs = '{ OVR_EN: "port: e", OVR_VAL: "port: v[%d:0]" }'
+    members = [("t[0]", "2:0"), ("t[1]", "5:3")]
+    assert ids(gear(*members, attrs=attrs % 5)) == []
+    assert set(ids(gear(*members, attrs=attrs % 2))) == {"E-OVR-WIDTH"}
+
+
+def test_members_of_an_array_share_their_port():
+    lines = [f'"t[{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, attrs: {{ OUT: "port: {p}" }} }}'
+             for n, p in enumerate("ab")]  # fmt: skip
+    assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]

@@ -23,16 +23,21 @@ def ports(rtl):
     return found
 
 
+def shapes(rtl):
+    """포트 이름 → (방향, 선언에 적힌 범위)."""
+    found = re.findall(r"^\s*(input|output) logic ((?:\[\d+:0\])*) ?(\w+)", rtl, re.M)
+    return {name: (way, shape) for way, shape, name in found}
+
+
 def simulate(tmp_path, project, body, **config):
     project.config.rtl = rtl_config(**config)
     rtl = sv_regblock(project, "m")
-    signals = ports(rtl)
+    signals = shapes(rtl)
     active = project.config.rtl["reset"]["active"]
     reset, clock = project.config.rtl["reset"]["port"], "pclk"
     on, off = ("1'b0", "1'b1") if active == "low" else ("1'b1", "1'b0")
     declare = "".join(
-        f"  logic [{w - 1}:0] {n}{' = 0' if d == 'input' else ''};\n"
-        for n, (d, w) in signals.items()
+        f"  logic {w} {n}{' = 0' if d == 'input' else ''};\n" for n, (d, w) in signals.items()
     )
     others = [n for n in signals if n.startswith("clk")]
     toggles = "".join(f"  always #7 {n} = ~{n};\n" for n in others)
@@ -258,6 +263,78 @@ def test_other_clock_domain_is_synchronised(tmp_path):
     repeat (3) @(posedge clk_core_i); #1 check("crossed", r_a_o, 4'h9);
     r_b_i = 4'h6; repeat (4) @(negedge pclk);
     read(0, 32'h69);""")  # fmt: skip
+
+
+# ---- 여러 비트짜리 배열 --------------------------------------------------
+def gear(attrs, resets=(0x5, 0x2)):
+    """3비트 필드 tx_gear[0]은 레지스터 A에, tx_gear[1]은 B에 있다."""
+    regs = "".join(
+        f"      {name}:\n        offset: {n * 4}\n        fields:\n"
+        f'          "tx_gear[{n}]": {{ bits: "{n + 2}:{n}", sw: RW, reset: {resets[n]}, '
+        f"attrs: {{ {attrs} }} }}\n"
+        for n, name in enumerate("AB")
+    )
+    regs += "      C:\n        offset: 8\n        fields:\n"
+    regs += '          SEEN: { bits: "5:0", sw: RO, attrs: { IN: "field: tx_gear" } }\n'
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x20\n    registers:\n{regs}"
+    )
+
+
+def declared(project, **config):
+    project.config.rtl = rtl_config(**config)
+    return re.findall(r"^  ((?:input|output) logic .*tx_gear\w*|.* ov\w*),?$",
+                      sv_regblock(project, "m"), re.M)  # fmt: skip
+
+
+def test_an_array_has_one_two_dimensional_port():
+    assert declared(gear('OUT: "port:"')) == ["output logic [1:0][2:0] tx_gear_o"]
+    assert declared(gear('IN: "port:", LOAD: "port:"')) == [
+        "input logic [1:0][2:0] tx_gear_i", "input logic tx_gear_load_i",
+    ]  # fmt: skip
+    assert declared(
+        fields_ip('"tx_gear[0]": { bits: "2:0", sw: RW, attrs: { OUT: "port:" } }')
+    ) == ["output logic [0:0][2:0] tx_gear_o"]
+    one_bit = [f'"tx_gear[{n}]": {{ bits: "{n}", sw: RW, attrs: {{ OUT: "port:" }} }}'
+               for n in range(2)]  # fmt: skip
+    assert declared(fields_ip(*one_bit)) == ["output logic [1:0] tx_gear_o"]
+
+
+@needs_simulator
+def test_each_element_of_an_array_port_is_one_field(tmp_path):
+    project = gear('IN: "port:", LOAD: "port:", OUT: "port:"')
+    simulate(tmp_path, project, """\
+    check("reset 0", tx_gear_o[0], 3'h5); check("reset 1", tx_gear_o[1], 3'h2);
+    write(0, 32'h3); check("write 0", tx_gear_o, 6'b010_011);
+    write(4, 32'hc); check("write 1", tx_gear_o, 6'b110_011);
+    @(negedge pclk); read(8, 32'b110_011);
+    tx_gear_i = 6'b100_001; tx_gear_load_i = 1; @(negedge pclk); tx_gear_load_i = 0;
+    check("load", tx_gear_o, 6'b100_001);
+    read(0, 32'h1); read(4, 32'h8);""")  # fmt: skip
+
+
+@needs_simulator
+def test_array_ports_cross_clocks_and_can_be_overridden(tmp_path):
+    project = gear('IN: "port:", LOAD: "port:", OUT: "port:", CLK: "port: clk_core", '
+                   'OVR_EN: "port: ov_en", OVR_VAL: "port: ov"')  # fmt: skip
+    assert "input logic [1:0][2:0] ov_i" in declared(project)
+    simulate(tmp_path, project, """\
+    tx_gear_i = 6'b011_100; tx_gear_load_i = 1; repeat (6) @(negedge pclk);
+    read(0, 32'h4); read(4, 32'h6);
+    repeat (3) @(posedge clk_core_i); #1 check("crossed", tx_gear_o, 6'b011_100);
+    ov_i = 6'b111_000; ov_en_i = 1; repeat (3) @(posedge clk_core_i);
+    #1 check("override", tx_gear_o, 6'b111_000);""")  # fmt: skip
+
+
+@needs_simulator
+def test_a_constant_input_is_split_over_the_array(tmp_path):
+    simulate(
+        tmp_path,
+        gear('IN: "number: 6\'b101011"'),
+        """\
+    @(negedge pclk); read(0, 32'h3); read(4, 32'ha);""",
+    )
 
 
 # ---- 이름과 오류 ---------------------------------------------------------

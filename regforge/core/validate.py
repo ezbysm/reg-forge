@@ -5,6 +5,7 @@
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -170,13 +171,30 @@ class Group:
     name: str
     members: list[tuple[Register, Field]]  # 오프셋, 비트 순서
     mux: tuple | None = None  # 선택 신호들
-    is_array: bool = False
+    is_array: bool = False  # 배열 번호나 MUX가 있다
+    element: int = 0  # `t[0]`, `t[1]`처럼 번호만 붙은 여러 비트 필드들이면 하나의 폭, 아니면 0
+
+    def find_element(self) -> None:
+        """번호만 붙은 필드들이 여러 비트짜리 배열인지 정한다. 폭은 가장 많은 것을 따른다."""
+        fields = [f for _, f in self.members]
+        if self.is_array or any(":" in f.name for f in fields):
+            return
+        fields.sort(key=lambda f: split_name(f.name)[2])
+        widths = Counter(f.width for f in fields if f.width > 0)
+        if widths and (common := widths.most_common(1)[0][0]) > 1:
+            self.element = common
+
+    def span(self, fld: Field) -> tuple[int, int]:
+        """필드가 출력 포트 전체에서 차지하는 (msb, lsb)."""
+        msb, lsb = split_name(fld.name)[2]
+        size = self.element or 1
+        return (msb + 1) * size - 1, lsb * size
 
     def bits(self) -> list[tuple[tuple[int, ...], Register, Field, int]]:
         """1비트씩 펼친 (대괄호 번호들, 레지스터, 필드, 필드 안의 비트)."""
         found = []
         for reg, fld in self.members:
-            _, indices, (msb, lsb) = split_name(fld.name)
+            indices, (msb, lsb) = split_name(fld.name)[1], self.span(fld)
             found += [((*indices, bit), reg, fld, bit - lsb) for bit in range(lsb, msb + 1)]
         return found
 
@@ -187,7 +205,7 @@ class Group:
             taken = len(self.mux)
             rest = [number[taken:] for number, *_ in self.bits()]
             return max((r[0] + 1 for r in rest if r), default=1)
-        return max(split_name(f.name)[2][0] for _, f in self.members) + 1
+        return max(self.span(f)[0] for _, f in self.members) + 1
 
 
 def groups_of(regmap: RegMap) -> dict[str, Group]:
@@ -202,6 +220,8 @@ def groups_of(regmap: RegMap) -> dict[str, Group]:
             if mux is not None and mux is not BAD and group.mux is None:
                 group.mux = mux
             group.is_array |= bool(parts[1]) or fld.attrs.get("MUX") not in (None, "")
+    for group in groups.values():
+        group.find_element()
     return groups
 
 
@@ -295,7 +315,10 @@ class _MapCheck(_Reporter):
             self.report("E-NAME-FORMAT", reg, fld, "이름 형식 오류")
             return
         base, indices, (msb, lsb) = parts
-        if msb - lsb + 1 != fld.width and "BITS" not in fld.bad:
+        element = self.groups[base].element
+        if element and fld.width != element and "BITS" not in fld.bad:
+            self.report("E-SLICE-WIDTH", reg, fld, f"배열 폭 다름 · {element}비트여야 함")
+        elif not element and msb - lsb + 1 != fld.width and "BITS" not in fld.bad:
             self.report("E-SLICE-WIDTH", reg, fld, "구간과 비트 폭 다름")
         mux = parsed(fld, "MUX")
         if mux is None and indices:
@@ -387,7 +410,8 @@ class _MapCheck(_Reporter):
             if lsb != expected:
                 gap = lsb > expected
                 span = (lsb - 1, expected) if gap else (min(msb, expected - 1), lsb)
-                text = "구간 빈틈" if gap else "구간 겹침"
+                what = "배열 번호" if group.element else "구간"
+                text = f"{what} {('빠짐' if group.element else '빈틈') if gap else '겹침'}"
                 self.report("E-SLICE-GAP", *group.members[0], f"{text} {_slice(group.name, *span)}")
                 return
             expected = msb + 1
