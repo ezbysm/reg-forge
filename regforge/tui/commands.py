@@ -118,12 +118,24 @@ def _view(app: RegForgeApp, rest: str) -> None:
     app.set_view(rest)
 
 
-def _csv_words(rest: str, usage: str) -> list[str]:
-    """파일 이름과 나머지 인자. 공백이 든 경로는 따옴표로 묶는다."""
+def _words(rest: str, usage: str) -> list[str]:
+    """공백으로 나눈 인자. 공백이 든 경로는 따옴표로 묶는다."""
     try:
-        words = shlex.split(rest)
+        return shlex.split(rest)
     except ValueError:
         raise CommandError(f"따옴표가 닫히지 않음 · 형식: {usage}") from None
+
+
+def _one_file(rest: str, usage: str) -> str:
+    words = _words(rest, usage)
+    if len(words) != 1:
+        raise CommandError(f"파일 이름 하나가 필요함 · 형식: {usage}")
+    return words[0]
+
+
+def _csv_words(rest: str, usage: str) -> list[str]:
+    """CSV 파일 이름과 나머지 인자."""
+    words = _words(rest, usage)
     # IP 파일 같은 다른 파일을 덮어쓰지 않게 이름을 확인한다
     if not words or not words[0].lower().endswith(".csv"):
         raise CommandError(f"CSV 파일 이름이 필요함 · 형식: {usage}")
@@ -152,28 +164,52 @@ def _import(app: RegForgeApp, rest: str) -> None:
     app.import_csv(file, name, base)
 
 
-def _write(app: RegForgeApp, _: str) -> None:
-    app.save()
+def _save(app: RegForgeApp, rest: str) -> bool:
+    return app.save_as(_one_file(rest, ":w 이름")) if rest else app.save()
+
+
+def _write(app: RegForgeApp, rest: str) -> None:
+    _save(app, rest)
+
+
+def _write_force(app: RegForgeApp, rest: str) -> None:
+    if rest:
+        _save(app, rest)
+    else:
+        app.save(force=True)
+
+
+def _edit(app: RegForgeApp, rest: str) -> None:
+    app.open_file(_one_file(rest, ":e 파일.reg.yaml"))
+
+
+def _edit_force(app: RegForgeApp, rest: str) -> None:
+    if rest:
+        app.open_file(_one_file(rest, ":e! 파일.reg.yaml"), force=True)
+    else:
+        app.reload()
 
 
 def _quit(app: RegForgeApp, _: str) -> None:
     if app.session.changes:
-        app.show(fail("저장하지 않은 변경이 있음 · :wq 저장 후 종료 · :q! 버리고 종료"))
+        how = ":wq" if app.session.project.path else ":wq 이름"
+        app.show(fail(f"저장하지 않은 변경이 있음 · {how} 저장 후 종료 · :q! 버리고 종료"))
     else:
         app.quit()
 
 
-def _write_quit(app: RegForgeApp, _: str) -> None:
-    if app.save():
+def _write_quit(app: RegForgeApp, rest: str) -> None:
+    if _save(app, rest):
         app.quit()
 
 
 Command = Callable[["RegForgeApp", str], None]
 _TABLE: dict[str, Command] = {
     "w": _write,
-    "w!": lambda app, _: app.save(force=True),
+    "w!": _write_force,
     "w?": lambda app, _: app.show_yaml(),
-    "e!": lambda app, _: app.reload(),
+    "e": _edit,
+    "e!": _edit_force,
     "q": _quit,
     "q!": lambda app, _: app.quit(),
     "wq": _write_quit,
@@ -209,8 +245,8 @@ def complete(app: RegForgeApp, text: str) -> str:
         names = list(app.session.project.maps)
     elif head.startswith("view"):
         names = app.columns.names()
-    elif head.startswith(("export", "import")):
-        return text
+    elif head.split()[0].rstrip("!") in ("e", "w", "wq", "export", "import"):
+        return text  # 파일 이름은 채우지 않는다
     else:
         names = app.registry.keys()
         word = word.upper()

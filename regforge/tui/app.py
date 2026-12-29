@@ -43,8 +43,10 @@ from .keymap import COMMANDS, KEYS, NORMAL, VISUAL, is_prefix
 from .panels import Confirm, ListScreen, PropertyPanel
 
 PANEL_WIDTH = 40
+IP_SUFFIX = ".reg.yaml"
 OVERLAY_BELOW = 100  # 이보다 좁으면 속성 패널을 표 위에 겹친다
 AUTOSAVE_SECONDS = 30
+BLANK_ACTIONS = ("command", "help", "escape", "undo", "redo")  # 빈 화면에서 받는 동작
 PASTE_GUARD = 0.3  # Ctrl-v와 붙여넣기 이벤트가 함께 오는 단말에서 한 번만 처리한다
 
 
@@ -57,6 +59,7 @@ class RegForgeApp(App, inherit_bindings=False):
     #main {{ height: 1fr; }}
     #table {{ width: 1fr; }}
     Grid {{ height: 1fr; background: {theme.BG}; overflow-x: hidden; overflow-y: scroll; }}
+    Grid.blank {{ overflow-y: hidden; }}
     #panel {{ dock: right; width: {PANEL_WIDTH}; background: {theme.BAR}; display: none; }}
     #panel.overlay {{ layer: overlay; margin: 2 0 2 0; }}
     #line {{ height: 1; background: {theme.BG}; }}
@@ -78,8 +81,9 @@ class RegForgeApp(App, inherit_bindings=False):
     #confirm {{ width: auto; background: {theme.BAR}; border: round {theme.YELLOW}; padding: 1 2; }}
     """
 
-    def __init__(self, project: Project):
+    def __init__(self, project: Project, config_path: str | None = None):
         super().__init__()
+        self.config_path = config_path  # --config로 지정한 공용 설정. :e도 이것을 쓴다
         self.session = Session(project)
         folder = project.path or Path.cwd() / f"{project.name}.reg.yaml"
         self.ui = UiState.load(folder, project.name)
@@ -135,6 +139,7 @@ class RegForgeApp(App, inherit_bindings=False):
         """행 수, 스크롤, 열 배치를 다시 맞추고 모두 다시 그린다."""
         if not self.grid.size.width:
             return
+        self.grid.set_class(self.is_blank, "blank")
         self.grid.fit_rows(follow)
         self.relayout()
         if self.panel.display:
@@ -175,7 +180,15 @@ class RegForgeApp(App, inherit_bindings=False):
                 empty.add(key)
         return empty
 
+    @property
+    def is_blank(self) -> bool:
+        """이름도 내용도 없는 처음 상태. 표 대신 로고를 보여 준다."""
+        project = self.session.project
+        return project.path is None and not project.maps and not self.session.changes
+
     def top_bar(self) -> Text:
+        if self.is_blank:
+            return bar_text((" RegForge ", Style(color=theme.CYAN, bold=True)), "· 새 파일")
         project, issues = self.session.project, self.session.issues
         registers = sum(len(m.registers) for m in project.maps.values())
         fields = sum(len(r.fields) for m in project.maps.values() for r in m.registers)
@@ -192,6 +205,8 @@ class RegForgeApp(App, inherit_bindings=False):
         )
 
     def view_bar(self) -> Text:
+        if self.is_blank:
+            return bar_text(" ")
         parts: list[Any] = [" "]
         for name in self.columns.names():
             star = "*" if self.columns.is_modified(name) else ""
@@ -221,7 +236,8 @@ class RegForgeApp(App, inherit_bindings=False):
             parts.append((self.message, theme.error if self.message_level == "error" else ""))
         waiting = self.count + self.pending
         right = f"{waiting}  " if waiting else ""
-        right += f"{self.session.cursor + 1}/{len(self.session.rows)} "
+        if not self.is_blank:
+            right += f"{self.session.cursor + 1}/{len(self.session.rows)} "
         text = bar_text(*parts)
         room = self.size.width - text.cell_len - len(right)
         if room < 1:
@@ -341,11 +357,14 @@ class RegForgeApp(App, inherit_bindings=False):
 
     def on_grid_paste(self) -> None:
         """Ctrl-v를 붙여넣기로 가로채는 단말에서도 블록 선택이 되게 한다(12.7)."""
-        if time.monotonic() - self._last_block_key > PASTE_GUARD:
+        if not self.is_blank and time.monotonic() - self._last_block_key > PASTE_GUARD:
             self.guard(self.do_select_block, None)
 
     def feed(self, token: str) -> None:
         """키 하나를 받아 대기 키, 숫자 접두, 동작을 처리한다."""
+        if self.is_blank and NORMAL.get(token) not in BLANK_ACTIONS:
+            self.say("빈 화면 · :newmap 이름 크기 로 시작 · :e 파일 로 열기")
+            return
         if self.pending == "r":
             self.pending = ""
             if token != "<esc>" and len(token.strip("<>")) == 1 or token == "<space>":
@@ -610,6 +629,8 @@ class RegForgeApp(App, inherit_bindings=False):
     def save_team_view(self) -> str:
         """현재 뷰의 보이는 열을 팀 뷰로 저장하고 알릴 말을 돌려준다."""
         project = self.session.project
+        if not (project.path or project.config.path):
+            return "아직 파일 이름이 없음 · :w 이름 으로 저장한 뒤 다시"
         try:
             path = projects.save_team_view(project, self.view, self.columns.shown(self.view))
         except (OSError, LoadError) as e:
@@ -1021,6 +1042,9 @@ class RegForgeApp(App, inherit_bindings=False):
     # ==== 파일 ============================================================
     def save(self, force: bool = False) -> bool:
         project = self.session.project
+        if project.path is None:
+            self.say("아직 파일 이름이 없음 · :w 이름 으로 저장", "error")
+            return False
         try:
             written = projects.save(project, force)
         except projects.ChangedOnDisk:
@@ -1035,8 +1059,61 @@ class RegForgeApp(App, inherit_bindings=False):
         self.say(f"저장 · {project.path.name}" if written else "변경 없음 · 저장하지 않음")
         return True
 
+    def save_as(self, file: str) -> bool:
+        """이름 없이 시작한 IP에 이름을 정하고 처음 저장한다."""
+        project, out = self.session.project, self._beside_ip(file)
+        name = out.name.removesuffix(IP_SUFFIX)
+        out = out.with_name(name + IP_SUFFIX)
+        if project.path:
+            self.say(f"이미 이름이 있음: {project.path.name} · :w 로 저장", "error")
+            return False
+        if not ops.IDENT.fullmatch(name):
+            self.say(f"IP 이름으로 쓸 수 없음: {name} · 영문자, 숫자, _ 만", "error")
+            return False
+        if name in project.maps:
+            self.say(f"맵 이름과 겹침: {name} · 다른 이름으로 저장", "error")
+            return False
+        if out.exists():
+            self.say(f"{out.name} · 이미 있는 파일 · 다른 이름으로 저장", "error")
+            return False
+        untitled = project.name
+        self.session.name_ip(name)
+        project.path = out.resolve()
+        if not self.save():
+            self.session.name_ip(untitled)
+            project.path = None
+            return False
+        ui_changed = repr(self.ui) != self._ui_before
+        self.ui.ip, self.ui.path = name, UiState.file_for(project.path)
+        self._ui_before = "" if ui_changed else repr(self.ui)
+        self.refresh_all()
+        return True
+
+    def open_file(self, file: str, force: bool = False) -> None:
+        """다른 IP 파일을 연다. force면 저장하지 않은 변경을 버린다."""
+        old, path = self.session.project, self._beside_ip(file)
+        if self.session.changes and not force:
+            self.say("저장하지 않은 변경이 있음 · :w 저장 · :e! 파일 버리고 열기", "error")
+            return
+        try:
+            project = projects.load(path, self.config_path)
+        except (LoadError, OSError, UnicodeError) as e:
+            reason = "UTF-8이 아님" if isinstance(e, UnicodeError) else e
+            self.say(
+                f"{path.name} · 열 수 없음 · {getattr(e, 'strerror', None) or reason}", "error"
+            )
+            return
+        if old.path:
+            autosave.discard(old)
+        self.open_project(project)
+        self.say(f"{project.path.name} · 열었음")
+        self.offer_recovery()
+
     def reload(self) -> None:
         project = self.session.project
+        if project.path is None:
+            self.say("다시 읽을 파일이 없음 · :e 파일 로 열기", "error")
+            return
         try:
             fresh = projects.load(project.path, project.config.path)
         except (LoadError, OSError) as e:
@@ -1047,13 +1124,13 @@ class RegForgeApp(App, inherit_bindings=False):
         self.say(f"다시 읽음 · {fresh.path.name}")
 
     def open_project(self, project: Project) -> None:
-        self.session = Session(project)
-        self.registry = project.config.registry
-        other_ip = project.name != self.ui.ip
+        saved = UiState.load(project.path, project.name)
+        other_ip = (saved.path, saved.ip) != (self.ui.path, self.ui.ip)
         if other_ip:  # 화면 설정은 IP마다 따로 둔다
             self.save_ui()
-            self.ui = UiState.load(project.path or self.ui.path, project.name)
-            self._ui_before = repr(self.ui)
+            self.ui, self._ui_before = saved, repr(saved)
+        self.session = Session(project)
+        self.registry = project.config.registry
         self.columns = Columns(self.registry, project.config.views, self.ui)
         if other_ip:
             names = self.columns.names()
@@ -1110,7 +1187,8 @@ class RegForgeApp(App, inherit_bindings=False):
         name = name or source.stem
         out = self._beside_ip(f"{name}.reg.yaml")
         if self.session.changes:
-            self.say("저장하지 않은 변경이 있음 · :w 저장 · :e! 버리기", "error")
+            how = ":w 저장 · :e! 버리기" if old.path else ":w 이름 으로 저장"
+            self.say(f"저장하지 않은 변경이 있음 · {how}", "error")
             return
         if not ops.IDENT.fullmatch(name):
             self.say(f"IP 이름으로 쓸 수 없음: {name} · :import 파일.csv 이름", "error")
@@ -1187,7 +1265,8 @@ class RegForgeApp(App, inherit_bindings=False):
         self.exit(return_code=0)
 
     def save_ui(self) -> None:
-        if repr(self.ui) != self._ui_before:
+        """이름 없는 IP의 화면 설정은 남기지 않는다."""
+        if self.session.project.path and repr(self.ui) != self._ui_before:
             try:
                 self.ui.save()
             except OSError:

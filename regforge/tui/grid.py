@@ -16,7 +16,7 @@ from textual.widget import Widget
 from regforge.core import cells
 from regforge.core.tree import Row
 
-from . import theme
+from . import splash, theme
 
 if TYPE_CHECKING:
     from .app import RegForgeApp
@@ -35,6 +35,8 @@ class Header(Widget):
     app: RegForgeApp
 
     def render_line(self, y: int) -> Strip:
+        if self.app.is_blank:
+            return splash.line(self.region.y + y, self.region.x, self.size.width, self.app.size)
         layout, width = self.app.layout, self.size.width
         parts = [
             Segment(fit("#".rjust(layout.number_width - 1), layout.number_width), theme.header)
@@ -91,6 +93,8 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
     # ---- 그리기 ----
     def render_line(self, y: int) -> Strip:
         app, width = self.app, self.size.width
+        if app.is_blank:
+            return splash.line(self.region.y + y, self.region.x, width, app.size)
         n = self.scroll_offset.y + y
         if not 0 <= n < len(app.session.rows):
             return Strip.blank(width, theme.base)
@@ -199,6 +203,8 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
 
     def on_click(self, event: events.Click) -> None:
         self.focus()
+        if self.app.is_blank:
+            return
         n = self.scroll_offset.y + event.y
         if n < len(self.app.session.rows):
             self.app.click_cell(n, event.x, double=event.chain == 2)

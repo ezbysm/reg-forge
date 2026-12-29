@@ -19,10 +19,14 @@ class UiState:
     hidden: dict[str, list[str]] = field(default_factory=dict)  # 뷰 → 숨긴 열
     widths: dict[str, int] = field(default_factory=dict)
 
+    @staticmethod
+    def file_for(ip_file: Path) -> Path:
+        return ip_file.parent / ".regforge/ui.yaml"
+
     @classmethod
     def load(cls, ip_file: Path, ip: str) -> "UiState":
         """읽을 수 없는 파일이나 값은 무시하고 기본값을 쓴다."""
-        state = cls(ip_file.parent / ".regforge/ui.yaml", ip)
+        state = cls(cls.file_for(ip_file), ip)
         saved = _read(state.path).get(ip)
         for f in fields(cls):
             if isinstance(saved, dict) and f.name not in ("path", "ip") and f.name in saved:

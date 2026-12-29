@@ -78,10 +78,13 @@ def cmd_open(args: argparse.Namespace) -> int:
     from .tui.app import RegForgeApp
 
     try:
-        project = projects.load(args.file, args.config)
+        if args.file:
+            project = projects.load(args.file, args.config)
+        else:
+            project = projects.blank(args.config)
     except (LoadError, OSError) as e:
-        return _fail(f"{args.file} · 열 수 없음 · {_reason(e)}")
-    app = RegForgeApp(project)
+        return _fail(f"{args.file or '빈 화면'} · 열 수 없음 · {_reason(e)}")
+    app = RegForgeApp(project, args.config)
     app.run()
     return app.return_code or 0
 
@@ -199,8 +202,8 @@ def build_parser() -> argparse.ArgumentParser:
     def add_config(sub: argparse.ArgumentParser) -> None:
         sub.add_argument("--config", metavar="PATH", help="공용 설정 파일")
 
-    open_ = add("open", cmd_open, "화면으로 연다. regforge FILE 과 같다")
-    open_.add_argument("file", metavar="FILE")
+    open_ = add("open", cmd_open, "화면으로 연다. regforge FILE 과 같다. FILE이 없으면 빈 화면")
+    open_.add_argument("file", metavar="FILE", nargs="?")
     add_config(open_)
 
     gen = add("gen", cmd_gen, "공용 설정의 outputs를 생성한다")
@@ -238,7 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0].endswith((".yaml", ".yml")):
+    if not argv:
+        argv = ["open"]  # vim처럼 빈 화면으로 시작한다
+    if argv[0].endswith((".yaml", ".yml")):
         argv = ["open", *argv]
     args = build_parser().parse_args(argv)
     return args.run(args)

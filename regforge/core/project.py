@@ -16,12 +16,13 @@ from ruamel.yaml.error import YAMLError
 
 from .attrs import VALUE_TYPES, AttrDef, Registry
 from .io_yaml import LoadError, dumps, loads
-from .model import Project, ProjectConfig
+from .model import Project, ProjectConfig, Top
 from .validate import LOAD_RULES, RULES
 
 CONFIG_NAME = "regforge.yaml"
 BACKUPS = 20
 CHECK_LEVELS = ("off", "warning", "error")
+UNTITLED = "untitled"  # 저장하기 전의 IP 이름
 
 _CONFIG_KEYS = {
     "version": int, "reg_width": int, "rtl": dict, "naming": dict,
@@ -135,6 +136,12 @@ def load(path: str | Path, config_path: str | Path | None = None) -> Project:
     project.saved_text = dumps(project)
     project.disk_stamp = stamp
     return project
+
+
+def blank(config_path: str | Path | None = None) -> Project:
+    """파일 없이 시작하는 빈 IP. 공용 설정은 실행한 폴더에서 찾는다."""
+    config = load_config(Path(config_path) if config_path else find_config(Path.cwd()))
+    return Project(None, UNTITLED, Top(UNTITLED, 0, []), {}, config)
 
 
 class ChangedOnDisk(Exception):

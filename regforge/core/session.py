@@ -197,6 +197,15 @@ class Session:
                 self.opened.add(f"{self.project.top.name}/{new}{rest}")
 
     # ---- 저장 ----
+    def name_ip(self, name: str) -> None:
+        """이름 없이 시작한 IP에 이름을 정한다. 접기 상태를 유지한다."""
+        project, old = self.project, self.project.top.name
+        project.name = project.top.name = name
+        project.history.forget_redo()  # 새 이름과 같은 맵이 되살아나지 않게 한다
+        self.opened = {name + key[len(old) :] for key in self.opened}
+        self.revalidate()
+        self.rebuild()
+
     @property
     def changes(self) -> int:
         return self.project.history.changes

@@ -18,12 +18,15 @@ _SESSION_ONLY = {
     "disk_stamp",
     "history",
 }  # Project에서 되돌리지 않는 것
+# IP 이름은 파일을 저장하며 정한다. 경로처럼 실행 취소로 되돌리지 않는다
+_FILE_OWNED = {"Project": {"name"}, "Top": {"name"}}
 
 
 def _snapshot(obj: Any) -> dict[str, Any]:
     state = {}
+    skipped = _SESSION_ONLY | _FILE_OWNED.get(type(obj).__name__, set())
     for key, value in vars(obj).items():
-        if key not in _SESSION_ONLY:
+        if key not in skipped:
             state[key] = value.copy() if isinstance(value, list | dict) else value
     return state
 
@@ -99,6 +102,9 @@ class History:
 
     def redo(self) -> Record | None:
         return self._move(self._redo, self._undo, after=True)
+
+    def forget_redo(self) -> None:
+        self._redo.clear()
 
     @property
     def changes(self) -> int:
