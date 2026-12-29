@@ -452,3 +452,83 @@ def test_one_mux_may_use_two_elements_but_not_one_twice():
 
 def test_a_mistyped_mux_does_not_make_the_other_elements_look_missing():
     assert set(ids(lanes("s[1][2:0]", "s[0][2:0"))) == {"E-VALUE-FORMAT"}
+
+
+# ---- 같은 레지스터 안의 필드 참조 ----------------------------------------
+def two_registers(first, second):
+    """레지스터 R과 S의 필드 줄들."""
+    body = "".join(
+        f"      {name}:\n        offset: {n * 4}\n        fields:\n"
+        + "".join(f"          {line}\n" for line in lines)
+        for n, (name, lines) in enumerate((("R", first), ("S", second)))
+    )
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x40\n    registers:\n{body}"
+    )
+
+
+def rw(name, bits, attrs="{}"):
+    return f'"{name}": {{ bits: "{bits}", sw: RW, attrs: {attrs} }}'
+
+
+@pytest.mark.parametrize("key", ["IN", "LOAD"])
+@pytest.mark.parametrize("kind", ["field", "field activelow"])
+def test_a_field_of_the_same_register_needs_no_register_name(key, kind):
+    attrs = {"IN": "port:", key: f"{kind}: B"}
+    text = ", ".join(f'{k}: "{v}"' for k, v in attrs.items())
+    lines = [f'A: {{ bits: "0", sw: RO, attrs: {{ {text} }} }}', rw("B", "1")]
+    assert ids(fields_ip(*lines)) == []
+
+
+def test_an_override_may_name_fields_of_the_same_register():
+    def ip(value):
+        attrs = '{ OVR_EN: "field: E", OVR_VAL: "field: V" }'
+        return fields_ip(rw("A", "3:0", attrs), rw("E", "4"), rw("V", value))
+
+    assert ids(ip("8:5")) == []
+    assert ids(ip("7:5")) == ["E-OVR-WIDTH"]
+
+
+def test_a_field_of_another_register_still_needs_its_register_name():
+    def found(ref):
+        line = f'A: {{ bits: "0", sw: RO, attrs: {{ IN: "field: {ref}" }} }}'
+        return [(i.id, i.message) for i in validate(two_registers([line], [rw("B", "1")])).all]
+
+    assert found("B") == [("E-REF-NOFIELD", "없는 필드 B")]
+    assert found("S.B") == []
+
+
+def test_a_short_name_that_means_two_things_is_an_error():
+    line = 'A: { bits: "0", sw: RO, attrs: { IN: "field: %s" } }'
+    split = [rw("key[0]", "0"), rw("key[1]", "1")]
+
+    def found(ref):
+        project = two_registers([line % ref, rw("key", "1")], split)
+        return [(i.id, i.path, i.message) for i in validate(project).all]
+
+    assert found("key") == [
+        ("E-REF-NOFIELD", "m/R.A", "필드와 묶음의 이름이 같음 key · R.key처럼 적기")
+    ]
+    assert found("R.key") == []
+
+
+def test_members_in_two_registers_cannot_share_a_short_name():
+    """글자는 같아도 레지스터마다 다른 필드를 가리킨다. 출력 포트는 하나뿐이다."""
+
+    def ip(enable):
+        attrs = f'{{ OVR_EN: "field: {enable}", OVR_VAL: "port: v" }}'
+        return two_registers([rw("t[0]", "2:0", attrs), rw("E", "8")],
+                             [rw("t[1]", "2:0", attrs), rw("E", "8")])  # fmt: skip
+
+    assert [(i.id, i.message) for i in validate(ip("E")).all] == [
+        ("E-GROUP-DIFF", "묶음 값 다름 OVR_EN")
+    ]
+    assert ids(ip("R.E")) == []
+
+
+def test_members_may_mix_the_short_and_the_full_name():
+    lines = [rw("t[0]", "2:0", '{ OVR_EN: "field: E", OVR_VAL: "port: v" }'),
+             rw("t[1]", "5:3", '{ OVR_EN: "field: R.E", OVR_VAL: "port: v" }'),
+             rw("E", "8")]  # fmt: skip
+    assert ids(fields_ip(*lines)) == []

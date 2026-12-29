@@ -230,6 +230,7 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 | `port activelow:` | active low 포트 | | | ○ |
 | `port activelow: name` | 이름을 지정한 active low 포트 | | | ○ |
 | `field: reg1.field1` | 다른 field의 값에 연결 | | ○ | ○ |
+| `field: field1` | 같은 register 안의 다른 field에 연결 | | ○ | ○ |
 | `field: key` | [나눠 적은 field](#register보다-넓은-field) 전체에 연결 | | ○ | ○ |
 | `field activelow: reg1.field1` | 다른 field에 active low로 연결 | | ○ | ○ |
 | `number: 3` | 정수 상수에 연결 | | ○ | ○ |
@@ -239,6 +240,9 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 - `port:`에서 이름은 최종 포트 이름이 아니라 **basename**이다. 최종 이름은 [전역 설정](#29-전역-설정)의 이름 규칙을 적용해 만든다.
 - `port:`만 적으면 active high로 본다. **[해석]**
 - `number:`의 인자는 [Integer](#integer)와 같은 네 형식을 받는다.
+- **같은 register 안의 field를 가리킬 때는 register 이름을 생략할 수 있다.** 다른 register의 field는 `register.field`로 적는다.
+- 이름만 적은 것이 같은 register의 field이면서 나눠 적은 field의 이름이기도 하면 어느 쪽인지 알 수 없으므로 오류다. `register.field`로 적는다.
+- 여러 register에 나눠 적은 field에 `field: 이름`을 적으면 register마다 다른 field를 가리킬 수 있다. 같은 값이어야 하는 열에서는 가리키는 field가 같아야 한다.
 - 교차 참조는 아직 나오지 않은 행을 가리킬 수 있다. 시트를 모두 읽은 뒤에 연결한다. **[해석]**
 - 콜론 뒤의 공백은 있어도 되고 없어도 된다. **[해석]**
 
@@ -410,7 +414,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 #### Override Enable
 
-`port: 이름` 또는 `field: register.field`로 적는다. **1비트 신호여야 한다.** 이 신호가 1이면 출력 포트에 field 값 대신 [Override Value](#override-value)가 나간다.
+`port: 이름` 또는 `field: register.field`로 적는다. 같은 register 안의 field는 `field: 이름`으로 적어도 된다. **1비트 신호여야 한다.** 이 신호가 1이면 출력 포트에 field 값 대신 [Override Value](#override-value)가 나간다.
 
 - `Override Value`와 항상 함께 적는다. 하나만 있으면 오류다. **[해석]**
 - `Mux Selection`과 함께 쓰면 F/F **뒤에서** 바꾼다. 따라서 이 신호가 1이 되면 클럭을 기다리지 않고 바로 출력이 바뀐다.
@@ -419,7 +423,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 #### Override Value
 
-`port: 이름` 또는 `field: register.field`로 적는다. 나눠 적은 field는 `field: 이름`으로 적는다. **폭이 이 속성을 적은 field의 폭과 같아야 한다.** `Mux Selection`과 함께 쓰면 개별 field가 아니라 출력 포트의 폭과 같아야 한다.
+`port: 이름` 또는 `field: register.field`로 적는다. 같은 register 안의 field와 나눠 적은 field는 `field: 이름`으로 적는다. **폭이 이 속성을 적은 field의 폭과 같아야 한다.** `Mux Selection`과 함께 쓰면 개별 field가 아니라 출력 포트의 폭과 같아야 한다.
 
 - `port:`에 `port: ovr_val[4:0]`처럼 비트 폭을 적을 수 있다. 적지 않으면 맞춰야 하는 폭을 그대로 따른다. **[해석]**
 - 쓸 수 없는 표기는 `Override Enable`과 같다. **[해석]**

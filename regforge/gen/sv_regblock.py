@@ -14,6 +14,7 @@ from regforge.core.model import Field, Project, Register, RegMap
 from regforge.core.validate import (
     BAD,
     Group,
+    connection,
     groups_of,
     parsed,
     selectors_of,
@@ -229,7 +230,7 @@ class _Block:
 
     def source(self, reg: Register, fld: Field, key: str, clock: str) -> str:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
-        kind, modifier, arg = parsed(fld, key)
+        kind, modifier, arg = connection(reg, fld, key)
         where, group = self.where(reg, fld), self.group_of(fld)
         sliced = group is not None and not group.is_muxed and key == "IN"
         if sliced and not group.is_even:
@@ -329,7 +330,7 @@ class _Block:
         dims = group.dims if group else ()
         name = out[2] or self.auto_name(reg, fld, True)
         port = self.port("output", name, width // prod(dims) - 1, dims=dims)
-        enable, value = parsed(fld, "OVR_EN"), parsed(fld, "OVR_VAL")
+        enable, value = connection(reg, fld, "OVR_EN"), connection(reg, fld, "OVR_VAL")
         if enable and value:
             chosen = self.override(value, width, clock, where, "OVR_VAL", dims)
             signal = f"{self.override(enable, 1, clock, where, 'OVR_EN')} ? {chosen} : {signal}"

@@ -265,6 +265,34 @@ def test_other_clock_domain_is_synchronised(tmp_path):
     read(0, 32'h69);""")  # fmt: skip
 
 
+@needs_simulator
+def test_short_references_mean_the_field_of_the_same_register(tmp_path):
+    override = 'OVR_EN: "field: B", OVR_VAL: "field: V"'
+
+    def register(name, offset):
+        return f"""\
+      {name}:
+        offset: {offset}
+        fields:
+          A: {{ bits: "0", sw: RO, attrs: {{ IN: "field: B" }} }}
+          B: {{ bits: "1", sw: RW }}
+          P: {{ bits: "5:4", sw: RW, attrs: {{ OUT: "port:", {override} }} }}
+          V: {{ bits: "9:8", sw: RW, reset: 0x2 }}
+"""
+
+    project = loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        "    size: 0x20\n    registers:\n" + register("R", 0) + register("S", 4)
+    )
+    simulate(tmp_path, project, """\
+    write(0, 32'h212); @(negedge pclk);
+    read(0, 32'h213); read(4, 32'h200);
+    check("overridden", r_p_o, 2); check("the other one", s_p_o, 0);
+    write(4, 32'h122); write(0, 32'h210); @(negedge pclk);
+    read(0, 32'h210); read(4, 32'h123);
+    check("back", r_p_o, 1); check("overridden 2", s_p_o, 1);""")  # fmt: skip
+
+
 # ---- 여러 비트짜리 배열 --------------------------------------------------
 def gear(attrs, resets=(0x5, 0x2)):
     """3비트 필드 tx_gear[0]은 레지스터 A에, tx_gear[1]은 B에 있다."""
