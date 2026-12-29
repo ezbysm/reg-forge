@@ -62,6 +62,13 @@ class Session:
     def _find(self, key: str) -> int | None:
         return next((n for n, r in enumerate(self.rows) if r.key == key), None)
 
+    def nearest(self, key: str) -> int:
+        """그 행의 번호. 접혀서 보이지 않으면 그 행을 품은 가장 가까운 행."""
+        for candidate in (key, *reversed(ancestors(key))):
+            if (found := self._find(candidate)) is not None:
+                return found
+        return 0
+
     # ---- 접기 ----
     def toggle(self) -> None:
         row = self.current

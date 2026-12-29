@@ -589,25 +589,28 @@ class RegForgeApp(App, inherit_bindings=False):
         self.refresh_all()
 
     # ==== 접기와 열 =======================================================
-    def do_fold_toggle(self, _: int | None) -> None:
-        self.session.toggle()
+    def fold(self, change: Callable[[], None]) -> None:
+        """접기 상태를 바꾼다. 행 번호가 바뀌어도 선택의 시작은 같은 행에 둔다."""
+        start = self.session.rows[self.anchor[0]].key if self.mode != "normal" else None
+        change()
+        if start is not None:
+            self.anchor = (self.session.nearest(start), *self.anchor[1:])
         self.refresh_all()
+
+    def do_fold_toggle(self, _: int | None) -> None:
+        self.fold(self.session.toggle)
 
     def do_fold_open(self, _: int | None) -> None:
-        self.session.fold(close=False)
-        self.refresh_all()
+        self.fold(lambda: self.session.fold(close=False))
 
     def do_fold_close(self, _: int | None) -> None:
-        self.session.fold(close=True)
-        self.refresh_all()
+        self.fold(lambda: self.session.fold(close=True))
 
     def do_fold_all(self, _: int | None) -> None:
-        self.session.close_all()
-        self.refresh_all()
+        self.fold(self.session.close_all)
 
     def do_open_all(self, _: int | None) -> None:
-        self.session.open_all()
-        self.refresh_all()
+        self.fold(self.session.open_all)
 
     def do_col_hide(self, _: int | None) -> None:
         key = self.col

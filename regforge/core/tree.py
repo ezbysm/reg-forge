@@ -30,6 +30,17 @@ class Row:
         return LEVELS[self.kind]
 
 
+def has_children(row: Row) -> bool:
+    """펼치면 나올 행이 있는지."""
+    if row.kind == "field":
+        return False
+    if row.kind == "reg":
+        return bool(row.reg.fields)
+    if row.kind == "arr":
+        return row.map is not None
+    return row.kind == "top" or bool(row.map and row.map.registers)
+
+
 class Matcher(Protocol):
     """필터(12.5). 레지스터마다 보여 줄 필드를 고른다."""
 

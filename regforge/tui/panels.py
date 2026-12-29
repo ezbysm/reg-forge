@@ -82,7 +82,9 @@ class PropertyPanel(ScrollView, can_focus=True, inherit_bindings=False):
             self.app.guard(self._handle, token)
 
     def _handle(self, token: str) -> None:
-        if token in ("j", "k", "<down>", "<up>"):
+        if token == "z" or self.app.pending == "z":  # 접기 키는 표에서와 같다
+            self.app.feed(token)
+        elif token in ("j", "k", "<down>", "<up>"):
             step = 1 if token in ("j", "<down>") else -1
             n = self.index + step
             while 0 <= n < len(self._items) and self._items[n][0] is None:

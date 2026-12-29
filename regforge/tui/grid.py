@@ -14,7 +14,7 @@ from textual.strip import Strip
 from textual.widget import Widget
 
 from regforge.core import cells
-from regforge.core.tree import Row
+from regforge.core.tree import Row, has_children
 
 from . import splash, theme
 
@@ -127,7 +127,7 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
         style, prefix = self._style(row, key, shown), ""
         text = shown.text
         if key == "NAME":
-            mark = "  " if row.kind == "field" else "▾ " if app.is_open(n) else "▸ "
+            mark = "▾ " if app.is_open(n) else "▸ " if has_children(row) else "  "
             prefix = "  " * row.depth + mark
         style = back + style
         if (preview := app.preview.get((n, key))) is not None:
