@@ -16,6 +16,7 @@
 - IP 하나를 YAML 파일 하나(`이름.reg.yaml`)로 관리합니다. 같은 데이터는 항상 같은 텍스트로 저장되어 git으로 비교하기 쉽습니다.
 - 주소 중복, 비트 겹침, 리셋 값 폭 초과 같은 문제를 편집하는 동안 바로 알려 줍니다.
 - 엑셀과 CSV를 가져오고 내보냅니다.
+- 펌웨어 작성자를 위한 HTML 레지스터 문서를 만듭니다.
 
 ## 설치
 
@@ -170,6 +171,7 @@ regforge random.reg.yaml
 | `:check`, `:problems` | 다시 검사, 문제 목록 |
 | `:diff` | 저장한 뒤 바뀐 내용 보기 |
 | `:export 파일.csv`, `:import 파일.csv` | CSV로 내보내기, CSV로 새 IP 만들기 |
+| `:export 파일.html` | 펌웨어용 HTML 문서로 내보내기 |
 | `:gen`, `:gen!` | 현재 맵의 C 헤더 미리보기, 설정한 파일 모두 생성 |
 
 `:e`, `:import`, `:export` 뒤에서 `Tab`을 누르면 파일 이름을 고를 수 있습니다. 상대 경로는 열려 있는 IP 파일이 있는 폴더를 기준으로 합니다.
@@ -208,6 +210,21 @@ regforge export sheet peri.reg.yaml out.xlsx
 - `--dedupe`를 붙이면 내용이 같은 맵을 하나로 합칩니다.
 - 내보내면 배열은 인스턴스 여러 개로 풀립니다. 원본은 항상 YAML 파일로 관리하세요.
 
+## 펌웨어용 HTML 문서
+
+```bash
+regforge export html peri.reg.yaml peri.html
+```
+
+파일 하나로 되어 있어 그대로 건네면 되고, 인터넷 없이 브라우저에서 열립니다.
+
+- 이름, 설명, 주소(`0x40010004`)로 레지스터를 찾습니다. 인스턴스 목차와 접근 방식으로 좁힐 수 있고, 레지스터마다 링크가 있습니다.
+- 필드에 값을 넣으면 쓸 주소와 레지스터 전체 값이 나옵니다. 누르면 복사됩니다.
+- 읽은 값을 넣으면 필드별로 풀어 주고, 넣지 않은 필드는 그 값을 유지하도록 계산합니다. `W1C`처럼 쓰는 방식이 다른 필드도 건드리지 않습니다.
+- 자동으로 유지할 수 없는 필드(쓰기 전용, 리셋 값 미지정 등)는 이유와 함께 알려 줍니다.
+
+검사 오류가 있으면 만들지 않습니다.
+
 ## 코드 생성
 
 IP 파일과 같은 폴더나 그 위 폴더에 공용 설정 `regforge.yaml`을 두고, 만들 파일을 `outputs`에 적습니다.
@@ -230,6 +247,7 @@ outputs:
   - { kind: sv_regblock, out: "out/{map}_regs.sv", per: map }
   - { kind: uvm_ral, out: "out/{ip}_ral.sv" }
   - { kind: csv, out: "out/{ip}.csv" }
+  - { kind: html, out: "out/{ip}.html" }
 ```
 
 ```bash
@@ -243,6 +261,7 @@ regforge gen peri.reg.yaml
 | `sv_regblock` | SystemVerilog 레지스터 블록 |
 | `uvm_ral` | UVM 레지스터 모델 |
 | `csv` | 레지스터 맵 시트 |
+| `html` | 펌웨어용 HTML 문서 |
 
 - 검사 오류가 하나라도 있으면 아무 파일도 만들지 않습니다.
 - `--only c_header`처럼 한 종류만 만들 수 있습니다.
@@ -257,7 +276,7 @@ regforge gen peri.reg.yaml
 | `regforge new 이름.reg.yaml` | 빈 IP 파일 만들기 |
 | `regforge check 파일...` | 검사만 하기. `--json`도 됩니다 |
 | `regforge import 원본 --out 이름.reg.yaml` | 엑셀이나 CSV 가져오기 |
-| `regforge export sheet\|csv 파일 출력` | 내보내기 |
+| `regforge export sheet\|csv\|html 파일 출력` | 내보내기 |
 | `regforge gen 파일` | 코드 생성 |
 
 자세한 옵션은 `regforge import --help`처럼 확인합니다.

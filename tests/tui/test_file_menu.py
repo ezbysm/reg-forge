@@ -157,6 +157,14 @@ async def test_what_is_offered(running, folder, start, filled):
             assert value(d) == filled
 
 
+async def test_export_offers_html_files_too(running, folder):
+    (folder / "zdoc.html").write_text("", encoding="utf-8")
+    async with running(project=projects.blank()) as d:
+        await typed(d, "export zd")
+        await d.press("<tab>")
+        assert value(d) == "export zdoc.html"
+
+
 async def test_nothing_to_offer_is_told(running, folder):
     async with running(project=projects.blank()) as d:
         await typed(d, "e zzz")

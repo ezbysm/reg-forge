@@ -37,7 +37,7 @@ addopts = "--import-mode=importlib"
 asyncio_mode = "auto"
 
 [tool.setuptools.package-data]
-regforge = ["gen/templates/*.j2"]
+regforge = ["gen/templates/*.j2", "gen/templates/*.js"]
 
 [tool.ruff]
 extend-exclude = ["*.md", "*.html"]  # 사양 문서의 코드 블록을 고치지 않는다

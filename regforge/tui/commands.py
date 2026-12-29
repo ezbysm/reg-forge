@@ -139,26 +139,26 @@ def _one_file(rest: str, usage: str) -> str:
     return words[0]
 
 
-def _csv_words(rest: str, usage: str) -> list[str]:
-    """CSV 파일 이름과 나머지 인자."""
+def _table_words(rest: str, usage: str, suffixes: tuple[str, ...] = (".csv",)) -> list[str]:
+    """정해진 확장자의 파일 이름과 나머지 인자."""
     words = _words(rest, usage)
     # IP 파일 같은 다른 파일을 덮어쓰지 않게 이름을 확인한다
-    if not words or not words[0].lower().endswith(".csv"):
-        raise CommandError(f"CSV 파일 이름이 필요함 · 형식: {usage}")
+    if not words or not words[0].lower().endswith(suffixes):
+        raise CommandError(f"{'이나 '.join(suffixes)} 파일 이름이 필요함 · 형식: {usage}")
     return words
 
 
 def _export(app: RegForgeApp, rest: str, force: bool = False) -> None:
     usage = ":export 파일.csv"
-    words = _csv_words(rest, usage)
+    words = _table_words(rest, usage, (".csv", ".html"))
     if len(words) != 1:
         raise CommandError(f"공백이 든 경로는 따옴표로 묶기 · 형식: {usage}")
-    app.export_csv(words[0], force)
+    app.export_file(words[0], force)
 
 
 def _import(app: RegForgeApp, rest: str) -> None:
     usage = ":import 파일.csv [이름] [base=주소]"
-    file, *options = _csv_words(rest, usage)
+    file, *options = _table_words(rest, usage)
     name, base = None, 0
     for word in options:
         if word.startswith("base="):

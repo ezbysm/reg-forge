@@ -13,12 +13,13 @@ from regforge.core.validate import validate
 
 from .base import GenError
 from .c_header import base_header, c_header
+from .html_doc import html_doc
 from .sv_regblock import sv_regblock
 from .uvm_ral import uvm_ral
 
 __all__ = [
-    "GenError", "base_header", "c_header", "csv_text", "generate", "legacy_mapping",
-    "sv_regblock", "uvm_ral",
+    "GenError", "base_header", "c_header", "csv_text", "export_html", "generate", "html_doc",
+    "legacy_mapping", "sv_regblock", "uvm_ral",
 ]  # fmt: skip
 
 
@@ -61,6 +62,7 @@ _PER_MAP: dict[str, Callable] = {"c_header": c_header, "sv_regblock": sv_regbloc
 _PER_IP: dict[str, Callable] = {
     "c_header": lambda p, _, t: base_header(p, t),
     "uvm_ral": lambda p, _, t: uvm_ral(p, t),
+    "html": lambda p, _, t: html_doc(p, t),
     "csv": _sheet,
     "csv_legacy": _legacy,
 }
@@ -75,11 +77,21 @@ def _path(project: Project, output: dict[str, Any], map_name: str | None) -> Pat
         raise GenError(f"outputs {output['kind']}: out에 쓸 수 없는 이름 {e}") from None
 
 
-def generate(project: Project, only: str | None = None) -> list[Path]:
-    """outputs를 모두 만든 뒤 한꺼번에 쓴다. 하나라도 안 되면 아무것도 쓰지 않는다."""
+def _refuse_errors(project: Project) -> None:
     errors = validate(project).errors
     if errors:
         raise GenError(f"오류 {errors}개 · 고친 뒤 생성 · regforge check 로 확인")
+
+
+def export_html(project: Project, path: Path) -> None:
+    """공용 설정 없이 HTML 문서 하나를 쓴다."""
+    _refuse_errors(project)
+    write_atomically(path, html_doc(project))
+
+
+def generate(project: Project, only: str | None = None) -> list[Path]:
+    """outputs를 모두 만든 뒤 한꺼번에 쓴다. 하나라도 안 되면 아무것도 쓰지 않는다."""
+    _refuse_errors(project)
     if not project.config.outputs:
         raise GenError("outputs 없음 · regforge.yaml에 outputs: 추가")
     texts: dict[Path, str] = {}

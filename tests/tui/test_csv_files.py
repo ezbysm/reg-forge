@@ -64,6 +64,24 @@ async def test_only_csv_names_are_accepted(running, ip_file, command):
     assert ip_file.read_bytes() == before
 
 
+async def test_export_writes_an_html_document(running, folder):
+    async with running() as d:
+        await d.command("export doc.html")
+        assert "오류 4개" in d.message and not (folder / "doc.html").exists()
+        for path, col, value in (("uart0#FIFO_LVL.RX_LVL", "RESET", "0x10"),
+                                 ("i2c0#TIMING.SCL_HI", "BITS", "7:0"),
+                                 ("timer[0]#LOAD_B", "OFF", "0x4")):  # fmt: skip
+            await d.go(path, col)
+            await d.press("c", value, "<enter>")
+        await d.command("export doc.html")
+        assert "내보냄" in d.message
+        assert "0x40010000" in (folder / "doc.html").read_text(encoding="utf-8")
+        await d.command("export doc.html")
+        assert ":export!" in d.message
+        await d.command("import doc.html")
+        assert d.app.message_level == "error"
+
+
 async def test_quoted_and_absolute_paths(running, folder, tmp_path_factory):
     other = tmp_path_factory.mktemp("other") / "a.csv"
     async with running() as d:

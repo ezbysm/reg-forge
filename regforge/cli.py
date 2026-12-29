@@ -146,7 +146,9 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     try:
         project = projects.load(args.file, args.config)
-        if args.kind != "csv_legacy":
+        if args.kind == "html":
+            gen.export_html(project, Path(args.out))
+        elif args.kind != "csv_legacy":
             try:
                 io_table.export_sheet(project, args.out)
             except io_table.TableError as e:
@@ -158,7 +160,7 @@ def cmd_export(args: argparse.Namespace) -> int:
             io_table.export_legacy(project, mapping, args.out)
     except io_table.TableError as e:
         return _fail("\n".join(e.problems))
-    except (LoadError, OSError) as e:
+    except (LoadError, OSError, gen.GenError) as e:
         return _fail(f"{args.file} · 내보내지 못함 · {_reason(e)}")
     _say(f"{args.out} · 내보냄")
     return 0
@@ -222,8 +224,8 @@ def build_parser() -> argparse.ArgumentParser:
     import_.add_argument("--dedupe", action="store_true", help="내용이 같은 맵을 합친다")
     add_config(import_)
 
-    export = add("export", cmd_export, "표로 내보낸다")
-    export.add_argument("kind", choices=["sheet", "csv", "csv_legacy"])
+    export = add("export", cmd_export, "표나 HTML 문서로 내보낸다")
+    export.add_argument("kind", choices=["sheet", "csv", "csv_legacy", "html"])
     export.add_argument("file", metavar="FILE")
     export.add_argument("out", metavar="OUT")
     export.add_argument("--map", metavar="import_map.yaml", help="csv_legacy의 매핑")

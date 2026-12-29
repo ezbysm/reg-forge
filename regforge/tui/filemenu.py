@@ -17,7 +17,7 @@ from .grid import fit
 
 # 파일 이름을 받는 명령과 보여 줄 파일
 _COMMAND = re.compile(r"(\s*(e!?|import|export!?)\s+)(.*)", re.S)
-_SUFFIX = {"e": ".reg.yaml", "import": ".csv", "export": ".csv"}
+_SUFFIX = {"e": ".reg.yaml", "import": ".csv", "export": (".csv", ".html")}
 PICKED = theme.cursor
 MARK = 2  # 앞뒤에 더 있다는 표시(<, >)의 폭
 
@@ -42,7 +42,7 @@ def _nfc(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
-def candidates(base: Path, text: str, suffix: str) -> list[str]:
+def candidates(base: Path, text: str, suffix: str | tuple[str, ...]) -> list[str]:
     """text로 시작하는 경로들. 폴더와 suffix로 끝나는 파일만, 폴더에는 /를 붙인다."""
     head, slash, start = text.rpartition("/")
     if text == "~" or start == "..":

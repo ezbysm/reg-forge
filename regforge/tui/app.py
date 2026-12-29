@@ -1255,14 +1255,17 @@ class RegForgeApp(App, inherit_bindings=False):
         path = self.session.project.path
         return (path.parent if path else Path.cwd()) / os.path.expanduser(file)
 
-    def export_csv(self, file: str, force: bool = False) -> None:
+    def export_file(self, file: str, force: bool = False) -> None:
         project, out = self.session.project, self._beside_ip(file)
         if out.exists() and not force:
             self.say(f"{out.name} · 이미 있는 파일 · :export! 로 덮어쓰기", "error")
             return
         try:
-            io_table.export_sheet(project, out)
-        except (io_table.TableError, OSError) as e:
+            if out.suffix.lower() == ".html":
+                gen.export_html(project, out)
+            else:
+                io_table.export_sheet(project, out)
+        except (io_table.TableError, gen.GenError, OSError) as e:
             reason = getattr(e, "strerror", None) or e
             self.say(f"{out.name} · 내보내지 못함 · {reason}", "error")
             return

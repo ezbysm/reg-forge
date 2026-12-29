@@ -1,6 +1,6 @@
 # RegForge
 
-레지스터 맵을 vim 방식 TUI로 편집하고 검사하며, RTL·C 헤더·UVM 모델을 생성하는 Python 프로그램. M1~M6을 구현했다. 선택 과제(리플 이동, SystemRDL/IP-XACT, HTML 문서, PyInstaller)는 없다.
+레지스터 맵을 vim 방식 TUI로 편집하고 검사하며, RTL·C 헤더·UVM 모델을 생성하는 Python 프로그램. M1~M6과 펌웨어용 HTML 문서를 구현했다. 선택 과제(리플 이동, SystemRDL/IP-XACT, PyInstaller)는 없다.
 
 ## 기준 문서
 
@@ -66,7 +66,7 @@
 - 실제 한글 입력기로 조합하며 편집.
 - RTL 설계 검토: 리셋 미지정 필드를 0으로 리셋하는 것, 다른 클럭의 필드를 2단 F/F으로 건네는 것(짧은 `LOAD` 펄스와 여러 비트 값에 한계가 있다).
 
-선택 과제(미구현): 리플 이동(`--ripple`), SystemRDL/IP-XACT, HTML 문서, PyInstaller 단일 실행 파일.
+선택 과제(미구현): 리플 이동(`--ripple`), SystemRDL/IP-XACT, PyInstaller 단일 실행 파일.
 
 끝난 항목은 이 절에서 지운다.
 

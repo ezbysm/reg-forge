@@ -149,7 +149,7 @@ footer ul{padding-left:20px}
 <p class="rule">import 방향은 tui → core·gen 한 방향. core 에서 Textual import 금지.</p>
 </div>
 </div>
-<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): <code>:</code> 줄에서 위아래 화살표로 전에 쓴 명령을 다시 부름(12.4).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>가 고르는 번호는 0번도 비울 수 있고, 리셋 값은 선택 값이 가장 작은 필드를 따름. E-MUX-ZERO 삭제(10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 나눠 적은 필드와 배열의 <code>IN</code>, <code>LOAD</code>, <code>OUT</code>을 조각마다 다르게 적을 수 있음(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): <code>port: 이름[7:4]</code>로 포트의 비트 구간을 적고 RTL에서 하나로 합침. E-PORT-WIDTH, E-PORT-BITS 추가(5.2, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 같은 레지스터 안의 필드는 <code>field: 이름</code>으로 가리킬 수 있음(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): 긴 내용을 고치는 편집 창(<code>E</code>)을 추가하고 속성 패널에서 긴 값의 줄을 넘김(3.2, 9.7, 9.14, 12.2).</li><li>v2.0 보완 (2026-12-29): 선택 신호가 뒤쪽 배열 번호를 고르고, 고르지 않은 앞 번호마다 mux를 따로 둠(4.6, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>의 선택 신호에 배열 번호를 붙일 수 있음. E-MUX-PORT 추가(4.6, 5.2, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>가 고르지 않은 배열 번호를 포트의 차원으로 내보냄. E-MUX-WIDTH, E-MUX-DUP 추가(4.6, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 번호만 붙은 여러 비트 필드를 배열로 읽어 2차원 포트를 만듦(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): 인스턴스가 없는 맵도 표에 보여 줌(8.1~8.4, 11.1).</li><li>v2.0 보완 (2026-12-29): 오류가 있는 파일도 열어서 고치게 함(6.3, 10.2, 11.1). 로드 거부 규칙을 보통 오류로 바꾸고 <code>E-BAD-VALUE</code>·<code>E-UNKNOWN-KEY</code>와 화면 명령 <code>:renmap</code>·<code>:dropkeys</code> 추가(10.2, 12.4).</li><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2). 구현을 마쳐 역할이 끝난 0장(구현자 안내), 13장(구현 단계와 검수 기준), 부록 D(첫 지시 예시)를 덜어냄. 나머지 장의 번호는 그대로 둠.</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
+<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): 펌웨어용 HTML 레지스터 문서와 <code>regforge export html</code>, <code>:export 파일.html</code> 추가(11.2, 11.3, 12.4, 15장).</li><li>v2.0 보완 (2026-12-29): <code>:</code> 줄에서 위아래 화살표로 전에 쓴 명령을 다시 부름(12.4).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>가 고르는 번호는 0번도 비울 수 있고, 리셋 값은 선택 값이 가장 작은 필드를 따름. E-MUX-ZERO 삭제(10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 나눠 적은 필드와 배열의 <code>IN</code>, <code>LOAD</code>, <code>OUT</code>을 조각마다 다르게 적을 수 있음(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): <code>port: 이름[7:4]</code>로 포트의 비트 구간을 적고 RTL에서 하나로 합침. E-PORT-WIDTH, E-PORT-BITS 추가(5.2, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 같은 레지스터 안의 필드는 <code>field: 이름</code>으로 가리킬 수 있음(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): 긴 내용을 고치는 편집 창(<code>E</code>)을 추가하고 속성 패널에서 긴 값의 줄을 넘김(3.2, 9.7, 9.14, 12.2).</li><li>v2.0 보완 (2026-12-29): 선택 신호가 뒤쪽 배열 번호를 고르고, 고르지 않은 앞 번호마다 mux를 따로 둠(4.6, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>의 선택 신호에 배열 번호를 붙일 수 있음. E-MUX-PORT 추가(4.6, 5.2, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): <code>MUX</code>가 고르지 않은 배열 번호를 포트의 차원으로 내보냄. E-MUX-WIDTH, E-MUX-DUP 추가(4.6, 10.2, 11.3).</li><li>v2.0 보완 (2026-12-29): 번호만 붙은 여러 비트 필드를 배열로 읽어 2차원 포트를 만듦(4.6, 10.2).</li><li>v2.0 보완 (2026-12-29): 인스턴스가 없는 맵도 표에 보여 줌(8.1~8.4, 11.1).</li><li>v2.0 보완 (2026-12-29): 오류가 있는 파일도 열어서 고치게 함(6.3, 10.2, 11.1). 로드 거부 규칙을 보통 오류로 바꾸고 <code>E-BAD-VALUE</code>·<code>E-UNKNOWN-KEY</code>와 화면 명령 <code>:renmap</code>·<code>:dropkeys</code> 추가(10.2, 12.4).</li><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2). 구현을 마쳐 역할이 끝난 0장(구현자 안내), 13장(구현 단계와 검수 기준), 부록 D(첫 지시 예시)를 덜어냄. 나머지 장의 번호는 그대로 둠.</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
 </div></div>
 
 <nav class="nav" aria-label="장 바로가기"><div class="wrap"><a href="#s1">1. 개요</a><a href="#s2">2. 용어</a><a href="#s3">3. 기술 구성과 프로젝트 구조</a><a href="#s4">4. 데이터 모델</a><a href="#s5">5. 속성 레지스트리</a><a href="#s6">6. 파일 형식</a><a href="#s7">7. 편집 연산</a><a href="#s8">8. 행 목록 만들기</a><a href="#s9">9. 화면</a><a href="#s10">10. 검사</a><a href="#s11">11. 가져오기·내보내기</a><a href="#s12">12. 키와 명령</a><a href="#s14">14. 성능 기준</a><a href="#s15">15. 명령줄 도구</a><a href="#s16">16. 오류 처리와 메시지</a><a href="#s17">17. 테스트</a><a href="#s18">18. 미결 사항과 확정된 결정</a><a href="#app-a">부록 A. 작은 샘플</a><a href="#app-b">부록 B. 큰 샘플 생성기 규칙</a><a href="#app-c">부록 C. 참고 화면</a></div></nav>
@@ -347,8 +347,9 @@ footer ul{padding-left:20px}
       c_header.py
       sv_regblock.py
       uvm_ral.py
+      html_doc.py         # 펌웨어용 HTML 문서. 계산과 화면은 templates/html_doc.js
       csv_legacy.py       # 사내 기존 도구용 CSV
-      templates/*.j2
+      templates/*.j2, *.js
     tui/
       app.py              # Textual App, 모드·키 처리
       grid.py             # 가상 스크롤 표 위젯 (Line API), 셀/문자 커서와 블록 강조
@@ -2147,7 +2148,7 @@ instances:
 <li><strong>레지스터 맵 포맷 시트</strong>: <code>regforge export sheet FILE OUT.xlsx</code>(또는 <code>.csv</code>). 5.6의 열을 표의 순서대로 쓰고, 그 뒤에 사용자 속성을 붙인다. 인스턴스마다 <code>addressmap</code> 하나로 펼치며, 배열 요소의 이름은 <code>ch_0</code>, <code>ch_1</code>…이다. <code>Type</code>은 항상 적고, register 행의 <code>Reset Value</code>는 비워 둔다. 읽을 수 없는 값은 적힌 그대로 쓰고, 시트에 적을 자리가 없는 것(쓸 수 없는 키, DIM·STRIDE의 틀린 값 등)이 있으면 멈춘다.</li>
 <li><strong>CSV의 열</strong>: 레지스터 맵 포맷의 라벨을 그대로 쓰고, 사용자 속성 말고는 다른 열을 더하지 않는다. <code>regforge export csv</code>와 <code>outputs:</code>의 <code>kind: csv</code>도 위와 같은 시트를 쓴다. 예외는 아래의 <code>csv_legacy</code>뿐이다.</li>
 <li><strong>화면에서 내보내기</strong>: <code>:export 파일.csv</code>. 저장하지 않은 편집도 들어간다. 이미 있는 파일은 거부하고 <code>:export!</code>만 덮어쓴다. <code>:csv</code>는 같은 내용을 파일로 쓰지 않고 미리 보여준다.</li>
-<li><code>:export</code>와 <code>:import</code>는 이름이 <code>.csv</code>로 끝나는 파일만 받는다. 상대 경로는 열린 IP 파일이 있는 폴더가 기준이고, 공백이 든 경로는 따옴표로 묶는다.</li>
+<li><code>:export</code>는 이름이 <code>.csv</code>나 <code>.html</code>로, <code>:import</code>는 <code>.csv</code>로 끝나는 파일만 받는다. <code>.html</code>이면 11.3의 HTML 문서를 만든다. 상대 경로는 열린 IP 파일이 있는 폴더가 기준이고, 공백이 든 경로는 따옴표로 묶는다.</li>
 <li><strong>사내 기존 도구용 CSV</strong>(<code>csv_legacy</code>): 위 가져오기 매핑을 거꾸로 적용해, 기존 도구가 먹던 열 이름·순서·숫자 형식 그대로 만든다. 이행 기간에 가장 중요한 출력이다.</li>
 </ul>
 <h3 id="s11-3">11.3 생성기 (gen)</h3>
@@ -2166,7 +2167,13 @@ instances:
 </li>
 <li><strong>SystemVerilog 레지스터 블록</strong>: 주소 디코드, 필드별 저장 회로, SW 타입별 동작, 입출력 포트. 사내 RTL 스타일에 맞게 템플릿 교체를 전제로 한다. 동작 규칙은 아래에 정한다.</li>
 <li><strong>UVM RAL</strong>: <code>uvm_reg_field::configure</code> 인자(폭, lsb, 접근, volatile, reset)를 속성에서 채운 클래스들과 <code>uvm_reg_block</code> 맵 구성. SW 값이 UVM 이름이므로 그대로 쓴다. backdoor 경로는 생성한 RTL의 신호 이름으로 자동으로 채운다.</li>
-<li><strong>HTML 문서</strong>(선택): 맵별 레지스터 표와 비트 그림.</li>
+<li><strong>HTML 문서</strong>(<code>kind: html</code>, IP 단위): 펌웨어 작성자가 레지스터를 찾고, 쓸 주소와 값을 얻는 문서. 인터넷 없이 열리는 파일 하나이며, 배치하지 않은 맵은 넣지 않는다.<ul>
+<li>찾기: 이름·설명·C 이름 검색, 주소 검색(<code>0x…</code>, 배열은 몇 번째 요소인지까지), 인스턴스 목차, 접근 방식 필터, 레지스터마다의 링크(<code>#timer[1].LOAD</code>).</li>
+<li>레지스터: 비트 그림과 필드 표. 읽은 값을 넣으면 필드별로 풀어 보인다. 리셋 미지정은 <code>미지정</code>으로 적는다.</li>
+<li>쓸 값: 필드에 값을 넣으면 절대 주소와 레지스터 전체 값을 보인다. 코드는 만들지 않는다. 넣지 않은 필드에는 그 필드가 바뀌지 않는 값을 넣는다. <code>RW</code>처럼 쓴 값이 저장되는 필드는 읽은 값(없으면 리셋 값), <code>W1C</code>처럼 1에 반응하는 필드는 0, <code>W0C</code>처럼 0에 반응하는 필드는 1이다.</li>
+<li>그렇게 할 수 없으면 필드 이름과 이유를 알린다: 리셋 미지정, 읽을 수 없는 필드, 쓰기만 해도 바뀌는 필드(<code>WC</code>, <code>WS</code> 등), 한 번만 쓸 수 있는 필드(<code>W1</code>, <code>WO1</code>), 읽으면 바뀌는 필드(<code>RC</code>, <code>RS</code> 등).</li>
+<li>나눠 적은 필드는 전체 값을 넣으면 레지스터마다의 주소와 값으로 나눈다.</li>
+</ul></li>
 </ul>
 </li>
 <li>출력 경로·대상은 설정의 <code>outputs:</code>에 따른다(6.2).</li>
@@ -2551,6 +2558,10 @@ instances:
 <td>내보낼 CSV 미리보기</td>
 </tr>
 <tr>
+<td><code>:export 파일.html</code></td>
+<td>펌웨어용 HTML 문서로 내보내기 (11.3)</td>
+</tr>
+<tr>
 <td><code>:export 파일.csv</code> / <code>:export! 파일.csv</code></td>
 <td>레지스터 맵 시트로 내보내기 / 있는 파일 덮어쓰기 (11.2)</td>
 </tr>
@@ -2745,7 +2756,8 @@ regforge check FILE... [--json]        # 검사만. 오류 있으면 종료 코�
 regforge gen FILE [--only c_header]    # outputs 생성
 regforge import SRC --out NAME.reg.yaml [--ip NAME] [--base ADDR] [--map import_map.yaml] [--dedupe]
                                # --map 이 없으면 레지스터 맵 포맷 시트로 읽는다
-regforge export sheet|csv|csv_legacy FILE OUT   # sheet와 csv는 같은 시트. csv_legacy는 기존 도구 형식
+regforge export sheet|csv|csv_legacy|html FILE OUT   # sheet와 csv는 같은 시트. csv_legacy는 기존 도구 형식
+                               # html은 펌웨어용 문서(11.3)
 regforge new NAME.reg.yaml     # 빈 IP 파일 만들기 (ip, base, 빈 maps)
 regforge sample OUT.reg.yaml [--regs 5880]   # 부록 B 샘플 생성
 regforge bench FILE
