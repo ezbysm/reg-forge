@@ -1,0 +1,3156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RegForge 구현 사양서</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&family=IBM+Plex+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE: a precise engineering spec, calm and complete, conclusion first
+   IDEA: a chip datasheet — title band, block diagram up front, then numbered sections
+   PICTURE: one "at a glance" diagram: file structure, program layers, build order
+   COLOUR and TYPE: oxford blue band, white panels, magenta for the key result; Red Hat Display + Red Hat Text, Plex Sans KR for Hangul
+   LAYOUT: full-width band, figure panel, sticky section links, one readable column of sections */
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef1f7,#070f26);--panel:light-dark(#ffffff,#0e1a3a);--ink:light-dark(#141b2d,#e4e9f5);
+  --mute:light-dark(#4f5a70,#a3aec4);--line:light-dark(#d8deea,#22315a);--band:#0b1f4b;--band2:#14306b;
+  --acc:light-dark(#c40d52,#ff4f8b);--soft:light-dark(#f4f6fb,#13224a);--code:#0b1220;--codeink:#dbe4f3;--chip:light-dark(#e6ebf5,#1a2a55)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);word-break:keep-all;font:16px/1.65 'Red Hat Text','IBM Plex Sans KR',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:'Red Hat Display','IBM Plex Sans KR',sans-serif;line-height:1.2;text-wrap:balance}
+a{color:var(--acc)}a:focus-visible,button:focus-visible{outline:3px solid #ff4f8b;outline-offset:2px}
+code{font-family:'JetBrains Mono',monospace;font-size:.86em;background:var(--chip);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+/* band */
+.band{background:var(--band);color:#fff;padding:clamp(28px,4vw,56px) 0 0}
+.band h1{font-size:clamp(32px,5vw,52px);margin:0 0 10px;letter-spacing:-.01em}
+.band h1 .v{display:inline-block;font-size:.42em;vertical-align:middle;margin-left:.5em;padding:.2em .6em;border:1.5px solid #ff4f8b;color:#ffd3e2;border-radius:999px}
+.lead{font-size:clamp(17px,2vw,20px);max-width:62ch;color:#dbe4ff;margin:0 0 8px}
+.meta{color:#a9b8e0;font-size:14px;margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#2a4585;margin-top:28px;border-top:1px solid #2a4585}
+.stat{background:var(--band);padding:16px 18px 20px}
+.stat b{display:block;font:700 clamp(30px,4vw,44px)/1 'Red Hat Display',sans-serif;color:#fff}
+.stat b.hot{color:#ff6b9c}
+.stat span{font-size:14px;color:#b9c6ea}
+/* figure */
+.fig-wrap{background:linear-gradient(var(--band) 0 48px,transparent 48px)}
+.figure{background:var(--panel);border-radius:14px;box-shadow:0 18px 40px -24px rgba(11,31,75,.45);display:grid;grid-template-columns:1.15fr 1fr .9fr;overflow:hidden}
+.col{padding:22px clamp(16px,2vw,26px) 24px;border-right:1px solid var(--line)}
+.col:last-child{border-right:0}
+.col h2{font-size:18px;margin:0 0 4px}
+.col p.sub{margin:0 0 16px;color:var(--mute);font-size:14px}
+.tree{font-size:14px}
+.node{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px 10px;margin-top:8px;background:var(--soft)}
+.node>.nh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.node>.nh strong{font-family:'Red Hat Display',sans-serif}
+.node>.nh em{font-style:normal;color:var(--mute);font-size:13px}
+.node.top{border-color:#0b1f4b;background:transparent}
+:root:not([data-theme=light]) .node.top{border-color:light-dark(#0b1f4b,#5b7bd0)}
+.node.inst{border-left:4px solid #7c5ad6}
+.node.map{border-left:4px solid #2e7fd1}
+.node.reg{border-left:4px solid #1f9d74;background:var(--panel)}
+.node.fld{border-left:4px solid #c9881e;background:var(--panel);padding:6px 10px}
+.addr{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--chip);font-size:14px}
+.addr b{color:var(--acc);font-family:'JetBrains Mono',monospace;font-weight:600}
+.layers{display:grid;gap:10px;font-size:14px}
+.layer{border-radius:10px;padding:10px 12px;color:#fff}
+.layer b{font-family:'Red Hat Display',sans-serif;font-size:15px;display:block}
+.layer span{opacity:.88}
+.l-ui{background:#3b4f86}.l-gen{background:#2a6aa8}.l-core{background:#0b1f4b;outline:2px solid #ff4f8b;outline-offset:-2px}
+.l-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.down{text-align:center;color:var(--mute);font-size:13px;line-height:1.2}
+.down::before{content:"▼";display:block;color:var(--acc);font-size:12px}
+.rule{margin-top:12px;font-size:13px;color:var(--mute)}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;font-size:14px}
+.steps li{position:relative;padding:0 0 12px 46px;min-height:40px}
+.steps li::before{counter-increment:s;content:"M" counter(s);position:absolute;left:0;top:0;width:36px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--chip);font:700 13px 'Red Hat Display',sans-serif;color:var(--ink)}
+.steps li:first-child::before{background:var(--acc);color:#fff}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:17px;top:30px;bottom:2px;width:2px;background:var(--line)}
+.steps b{display:block;font-family:'Red Hat Display',sans-serif}
+.steps span{color:var(--mute)}
+/* changelog */
+details.log{margin:18px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 18px}
+details.log summary{cursor:pointer;padding:14px 0;font-weight:700;font-family:'Red Hat Display',sans-serif;min-height:44px}
+details.log ul{margin:0 0 16px;padding-left:20px;font-size:15px}
+/* nav */
+.nav{position:relative;z-index:3;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);margin-top:22px}
+.nav .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:8px;padding-bottom:8px;scrollbar-width:thin}
+.nav a{flex:none;text-decoration:none;color:var(--ink);font-size:14px;padding:8px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover,.nav a.on{background:var(--band);color:#fff}
+@media(min-width:900px){.nav{position:sticky;top:0}}
+html{scroll-padding-top:72px}
+/* sections */
+main{padding:24px 0 48px}
+.sec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,36px);margin:0 0 18px}
+.sec h2{font-size:clamp(24px,3vw,32px);margin:0 0 14px;padding-bottom:12px;border-bottom:3px solid var(--band)}
+:root:not([data-theme=light]) .sec h2{border-bottom-color:light-dark(var(--band),#5b7bd0)}
+.sec h3{font-size:20px;margin:28px 0 8px}
+.sec h4{font-size:17px;margin:20px 0 6px}
+.sec p,.sec li{max-width:78ch}
+.sec ul,.sec ol{padding-left:22px}
+.sec li{margin:3px 0}
+.must{display:inline-block;font:700 12px/1 'Red Hat Text','IBM Plex Sans KR',sans-serif;color:#fff;background:var(--acc);padding:5px 8px;border-radius:999px;vertical-align:middle;margin-left:4px}
+.scroll{overflow-x:auto;margin:12px 0 16px;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-family:'Red Hat Display','IBM Plex Sans KR',sans-serif;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap}
+td code{white-space:nowrap}
+pre{position:relative;background:var(--code);color:var(--codeink);border-radius:10px;padding:34px 16px 16px;overflow-x:auto;font:13.5px/1.6 'JetBrains Mono','IBM Plex Sans KR',monospace;margin:12px 0 16px}
+pre code{background:none;padding:0;font-size:inherit;color:inherit;overflow-wrap:normal}
+pre::before{content:attr(data-lang);position:absolute;left:14px;top:8px;font-size:12px;color:#8fa0c2}
+.copy{position:absolute;right:8px;top:6px;height:30px;padding:0 12px;border:1px solid #33456e;background:#16223d;color:#dbe4f3;border-radius:6px;font:500 13px 'Red Hat Text','IBM Plex Sans KR',sans-serif;cursor:pointer}
+.copy:hover{background:#22345c}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--acc);background:var(--soft);border-radius:0 8px 8px 0}
+footer{padding:28px 0 48px;color:var(--mute);font-size:14px}
+footer ul{padding-left:20px}
+@media(max-width:980px){.figure{grid-template-columns:1fr 1fr}.col.c3{grid-column:1/-1;border-top:1px solid var(--line)}.col.c2{border-right:0}}
+@media(max-width:600px){.figure{grid-template-columns:1fr}.col{border-right:0;border-top:1px solid var(--line)}.col:first-child{border-top:0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.sec{animation:rise .5s ease both}@keyframes rise{from{opacity:.0;transform:translateY(8px)}to{opacity:1;transform:none}}}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<h1>RegForge 구현 사양서<span class="v">v2.0</span></h1>
+<p class="lead">레지스터 맵을 vim 방식의 터미널 화면(TUI)으로 편집하고, 검사하고, RTL·펌웨어 헤더·검증 모델을 생성하는 프로그램</p>
+<p class="meta">작성일 2026-11-28 · 고친 날 2026-12-28 · 상태: 구현 착수용 초안 · 레지스터 맵 포맷: <code style="background:#14306b;color:#dbe4ff">spreadsheet-column-reference.md</code></p>
+<div class="stats">
+<div class="stat"><b class="hot">6</b><span>구현 단계 (M1 → M6)</span></div>
+<div class="stat"><b>25</b><span>내장 열 · 사용자 열 추가 가능</span></div>
+<div class="stat"><b>33</b><span>검사 규칙</span></div>
+<div class="stat"><b>13</b><span>남은 미결 사항</span></div>
+</div>
+</div>
+</header>
+
+<div class="fig-wrap"><div class="wrap">
+<div class="figure" role="figure" aria-label="한눈에 보기: 파일 구조, 프로그램 구조, 구현 순서">
+<div class="col c1">
+<h2>파일 구조: IP 하나 = YAML 파일 하나</h2>
+<p class="sub">절대 주소는 맨 위 <code>base</code> 하나뿐, 나머지는 모두 상대 offset</p>
+<div class="tree">
+<div class="node top"><div class="nh"><strong>dma.reg.yaml</strong><em>ip: dma · base: 0x4002_0000</em></div>
+<div class="node inst"><div class="nh"><strong>instances</strong><em>ch: dma_ch_map @ 0x040, dim 8, stride 0x40</em></div></div>
+<div class="node map"><div class="nh"><strong>maps › dma_ch_map</strong><em>size 0x40 · 맵 안에 인스턴스 없음</em></div>
+<div class="node reg"><div class="nh"><strong>registers › CFG</strong><em>offset 0x000</em></div>
+<div class="node fld"><div class="nh"><strong>fields › EN</strong><em>bits "0" · configuration · RW</em></div></div>
+</div></div></div>
+<div class="addr">주소 계산 <b>dma/ch[3]#CFG = 0x4002_0100</b><br>= base 0x4002_0000 + 0x040 + 3×0x40 + 0x000</div>
+</div>
+</div>
+<div class="col c2">
+<h2>프로그램 구조</h2>
+<p class="sub">핵심은 화면 없이 CLI·CI에서도 돌아간다</p>
+<div class="layers">
+<div class="l-row">
+<div class="layer l-ui"><b>tui</b><span>Textual 화면 · 키 · 팝업</span></div>
+<div class="layer l-ui"><b>cli</b><span>check · gen · import</span></div>
+</div>
+<div class="down">core.ops 로만 데이터 변경</div>
+<div class="layer l-core"><b>core</b><span>모델 · 속성 레지스트리 · YAML · 행 목록 · 필터 · 검사 · 연산 · 실행 취소</span></div>
+<div class="down">공통 평탄화 데이터</div>
+<div class="layer l-gen"><b>gen</b><span>Jinja2 템플릿 → C 헤더 · SV · UVM RAL · 기존 도구 CSV</span></div>
+</div>
+<p class="rule">import 방향은 tui → core·gen 한 방향. core 에서 Textual import 금지.</p>
+</div>
+<div class="col c3">
+<h2>구현 순서</h2>
+<p class="sub">단계마다 검수 기준을 자동 테스트로 통과해야 다음으로</p>
+<ol class="steps">
+<li><b>핵심 모델과 YAML</b><span>결정적 저장 · 주석 보존</span></li>
+<li><b>검사·연산·CLI</b><span>규칙 33개 · 실행 취소</span></li>
+<li><b>TUI 기본 화면</b><span>가상 스크롤 · 2만 행</span></li>
+<li><b>선택과 일괄 편집</b><span>셀/문자 단위 · 블록 편집 · 그 자리 편집</span></li>
+<li><b>열 관리·필터·찾기</b><span>뷰 · ⋮n · gc · K · / · :%s</span></li>
+<li><b>가져오기·생성기</b><span>레지스터 맵 시트 ↔ YAML</span></li>
+</ol>
+</div>
+</div>
+<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
+</div></div>
+
+<nav class="nav" aria-label="장 바로가기"><div class="wrap"><a href="#s0">0. 이 문서를 읽는 AI 구현자에게</a><a href="#s1">1. 개요</a><a href="#s2">2. 용어</a><a href="#s3">3. 기술 구성과 프로젝트 구조</a><a href="#s4">4. 데이터 모델</a><a href="#s5">5. 속성 레지스트리</a><a href="#s6">6. 파일 형식</a><a href="#s7">7. 편집 연산</a><a href="#s8">8. 행 목록 만들기</a><a href="#s9">9. 화면</a><a href="#s10">10. 검사</a><a href="#s11">11. 가져오기·내보내기</a><a href="#s12">12. 키와 명령</a><a href="#s13">13. 구현 단계와 검수 기준</a><a href="#s14">14. 성능 기준</a><a href="#s15">15. 명령줄 도구</a><a href="#s16">16. 오류 처리와 메시지</a><a href="#s17">17. 테스트</a><a href="#s18">18. 미결 사항과 확정된 결정</a><a href="#app-a">부록 A. 작은 샘플</a><a href="#app-b">부록 B. 큰 샘플 생성기 규칙</a><a href="#app-c">부록 C. 참고 화면</a><a href="#app-d">부록 D. 구현 AI에게 줄 첫 지시 예시</a></div></nav>
+
+<main><div class="wrap">
+<section class="sec"><h2 id="s0">0. 이 문서를 읽는 AI 구현자에게</h2>
+<p>이 문서는 사람이 아니라 <strong>코딩 AI가 그대로 구현할 수 있도록</strong> 쓴 사양서다. 다음 규칙을 따른다.</p>
+<ol>
+<li><strong>용어 규칙</strong>: "반드시(MUST)"는 빠지면 안 되는 요구, "권장(SHOULD)"은 이유가 없으면 따를 요구, "선택(MAY)"은 시간이 있으면 할 요구다.</li>
+<li><strong>구현 순서</strong>: 13장의 단계(M1 → M6)를 지킨다. 각 단계의 검수 기준을 모두 통과해야 다음 단계로 간다.</li>
+<li><strong>애매할 때</strong>: 이 문서에 없는 결정을 해야 하면, (1) 1.3의 설계 원칙에 가장 맞는 쪽을 고르고, (2) 코드 주석과 <code>docs/decisions.md</code>에 그 결정을 한 줄로 남긴다. 사용자에게 물을 수 있는 상황이면 묻는다.</li>
+<li><strong>파일럿과의 관계</strong>: 브라우저 파일럿(위 링크)은 화면 느낌과 키 동작의 참고용이다. 파일럿과 이 문서가 다르면 <strong>이 문서가 우선</strong>한다.</li>
+<li><strong>레지스터 맵 포맷</strong>: 열의 뜻, 셀 값의 문법, 필드 이름 표기는 <code>spreadsheet-column-reference.md</code>가 기준이다. 이 문서와 다르면 <strong>그 문서가 우선</strong>한다. 화면·파일·연산은 이 문서가 기준이다.</li>
+<li><strong>하지 말 것</strong>: 핵심 로직(<code>regforge/core</code>)에서 Textual을 import하지 않는다. 화면 코드에서 데이터를 직접 고치지 않는다(반드시 7장의 연산 함수를 거친다).</li>
+</ol>
+</section><section class="sec"><h2 id="s1">1. 개요</h2>
+<h3 id="s1-1">1.1 배경</h3>
+<p>RTL 설계에서 레지스터는 보통 엑셀로 관리하고, CSV로 뽑아 사내 도구에 넣어 RTL·F/W 헤더·검증용 레지스터 모델을 만든다. 이 방식에는 다음 문제가 있다.</p>
+<ul>
+<li>수십~수백 개 레지스터의 주소를 한꺼번에 밀거나 당기기 어렵다.</li>
+<li>주소·비트 배치가 눈에 보이지 않아 겹침·중복 실수가 잦다.</li>
+<li>오류가 CSV를 도구에 넣고 시뮬레이션을 돌려야 발견된다.</li>
+<li>같은 IP를 여러 번 인스턴스할 때 엑셀에서 복붙으로 관리하게 된다.</li>
+</ul>
+<h3 id="s1-2">1.2 목표</h3>
+<ul>
+<li>레지스터 <strong>수천 개(인스턴스를 펼치면 2만 행 이상)</strong>를 키보드만으로 빠르게 편집한다.</li>
+<li>편집하는 즉시 주소 중복·필드 겹침·리셋값 오류 등을 검사해 보여준다.</li>
+<li>맵 정의와 인스턴스를 분리해서 같은 IP를 여러 번 쓰는 구조를 자연스럽게 다룬다.</li>
+<li>원본은 사람이 읽을 수 있는 텍스트(YAML)로 저장해 git으로 이력을 관리한다.</li>
+<li>IP 하나의 레지스터 전체를 <strong>파일 하나</strong>로 관리한다. IP 안에는 맵이 여러 개 있을 수 있다.</li>
+<li>레지스터 맵 포맷 시트(.xlsx/.csv)를 그대로 가져오고 내보낸다(5.6).</li>
+<li>형식이 다른 기존 엑셀/CSV에서도 가져오고, 기존 사내 도구가 먹는 CSV로도 내보낸다(이행 기간 호환).</li>
+<li>프로그램은 가볍다. 리눅스 서버의 SSH 터미널에서도 동작한다.</li>
+</ul>
+<h3 id="s1-3">1.3 설계 원칙 (판단이 필요할 때 기준)</h3>
+<ol>
+<li><strong>보이는 대로 편집한다.</strong> 연산의 대상은 화면에 보이는 행과 칸이다. 숨은 것은 바뀌지 않는다. 단, 접힌 레지스터는 자기 필드를 품고 다닌다.</li>
+<li><strong>키보드가 먼저다.</strong> 모든 기능은 키로 할 수 있어야 한다. 마우스는 보조(커서 이동, 접기)다.</li>
+<li><strong>되돌릴 수 있다.</strong> 모든 변경은 한 번의 <code>u</code>로 통째로 되돌린다.</li>
+<li><strong>즉시 알려준다.</strong> 변경 결과(적용 수, 건너뛴 수, 공유 정의 영향, 새 오류)는 상태줄에 바로 나온다.</li>
+<li><strong>원본은 하나다.</strong> 화면·생성물·CSV는 모두 YAML 원본에서 나온다. 계산되는 값은 저장하지 않는다.</li>
+<li><strong>핵심과 화면을 분리한다.</strong> 데이터·검사·연산·생성기는 화면 없이 명령줄과 CI에서도 돌아간다.</li>
+<li><strong>특수 기능은 프로그램에 내장한다.</strong> 어떤 IP에만 필요한 기능도 IP별 설정으로 풀지 않고 프로그램의 내장 기능(선택 속성·검사)으로 넣는다. IP 파일은 필요한 기능만 쓰고, 쓰지 않으면 파일에 아무 흔적이 없다(5.5).</li>
+</ol>
+<h3 id="s1-4">1.4 하지 않는 것 (v1 범위 밖)</h3>
+<ul>
+<li>GUI(창 프로그램), 웹 서버, 여러 사람이 동시에 같은 파일 편집</li>
+<li>SystemRDL / IP-XACT 완전 호환 (가져오기·내보내기는 선택 과제로 13장 M6에 둠)</li>
+<li>레지스터 폭 32비트 외(8/16/64비트)는 데이터 모델에 자리만 만들고 v1에서는 32비트만 검사·생성</li>
+<li>한 IP 파일에 최상위 여러 개, 다른 IP 파일의 맵 참조, 여러 IP 파일을 묶는 SoC 통합</li>
+<li>맵 안에 맵을 넣는 중첩(맵 안의 <code>instances</code>)</li>
+<li>인터럽트 처리 로직, 카운터, 접근 알림 포트, 필드 값의 이름(열거값). 레지스터 맵 포맷에 없다</li>
+</ul>
+</section><section class="sec"><h2 id="s2">2. 용어</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>용어</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IP 파일(프로젝트)</td>
+<td>IP 하나의 레지스터 전체를 담은 YAML 파일 하나. 최상위 하나와 맵 여러 개가 들어 있다. 이 문서에서 "프로젝트"는 IP 파일 하나를 뜻한다. (6.1)</td>
+</tr>
+<tr>
+<td>최상위(top)</td>
+<td>IP 전체 주소 공간. 맵과 <strong>다른 종류</strong>다. 절대 주소 <code>base</code> 하나와 인스턴스 배치만 가지고 레지스터는 가질 수 없다. IP 파일에 하나만 있다. 이름은 IP 이름과 같다. 예: <code>soc_top</code>. (4.5)</td>
+</tr>
+<tr>
+<td>맵(map)</td>
+<td>레지스터를 담는 <strong>정의</strong>. 예: <code>uart_map</code>. 크기(size)를 가진다. 최상위에 인스턴스되어야 주소를 얻는다. 한 IP 파일에 여러 개 있을 수 있다. 맵 안에 다른 맵을 넣을 수 없다.</td>
+</tr>
+<tr>
+<td>인스턴스(instance)</td>
+<td>최상위에 맵을 배치한 것. 최상위에만 있다. 위치는 <code>base</code> 기준 상대 <code>offset</code>이다. 예: <code>soc_top</code>(base <code>0x4000_0000</code>) 안의 <code>uart0 : uart_map @ 0x1_0000</code> → 절대 주소 <code>0x4001_0000</code>.</td>
+</tr>
+<tr>
+<td>배열 인스턴스</td>
+<td><code>dim</code>(개수)과 <code>stride</code>(간격)를 가진 인스턴스. 예: <code>ch[0:7] : dma_ch_map</code>, stride 0x40.</td>
+</tr>
+<tr>
+<td>요소(element)</td>
+<td>배열 인스턴스의 한 칸. 예: <code>ch[3]</code>.</td>
+</tr>
+<tr>
+<td>레지스터(register)</td>
+<td>맵 안의 한 주소(오프셋)에 놓인 32비트 단위.</td>
+</tr>
+<tr>
+<td>필드(field)</td>
+<td>레지스터 안의 비트 범위 <code>[msb:lsb]</code>. 종류는 <code>configuration</code>, <code>status</code>, <code>constant</code> 중 하나다.</td>
+</tr>
+<tr>
+<td>나눠 적은 필드</td>
+<td>레지스터보다 넓어 여러 레지스터에 나눈 필드. 이름에 비트 구간을 붙인다. 예: <code>key[127:96]</code>. (4.6)</td>
+</tr>
+<tr>
+<td>배열 필드</td>
+<td>이름에 배열 번호를 붙인 필드. 예: <code>test[3][4:0]</code>. <code>MUX</code>의 선택 신호로 하나를 골라 출력한다. (4.6)</td>
+</tr>
+<tr>
+<td>레지스터 맵 포맷</td>
+<td><code>spreadsheet-column-reference.md</code>가 정한 시트 형식. 이 프로그램의 속성은 이 포맷의 열을 기준으로 한다. (5.6)</td>
+</tr>
+<tr>
+<td>단계(level)</td>
+<td>행의 종류. <code>I</code>(인스턴스·최상위·배열·요소), <code>R</code>(레지스터), <code>F</code>(필드).</td>
+</tr>
+<tr>
+<td>속성(attribute)</td>
+<td>각 객체가 가진 값. 화면에서는 열(column)이 된다.</td>
+</tr>
+<tr>
+<td>계산 속성</td>
+<td>다른 값에서 계산되는 속성(절대 주소, 비트 폭, 레지스터 리셋값 등). 저장하지 않고 편집할 수 없다.</td>
+</tr>
+<tr>
+<td>공유 정의</td>
+<td>둘 이상의 인스턴스가 쓰는 맵. 이 맵을 고치면 모든 인스턴스에 반영된다.</td>
+</tr>
+<tr>
+<td>뷰(view)</td>
+<td>보여줄 열의 목록과 순서를 묶은 프리셋.</td>
+</tr>
+<tr>
+<td>행 목록(rows)</td>
+<td>현재 접기·필터 상태에서 화면에 나열되는 행들의 평평한 목록.</td>
+</tr>
+</tbody>
+</table></div>
+</section><section class="sec"><h2 id="s3">3. 기술 구성과 프로젝트 구조</h2>
+<h3 id="s3-1">3.1 기술 선택</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>항목</th>
+<th>선택</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>언어</td>
+<td>Python 3.11 이상</td>
+<td>사내 생성 스크립트 재사용, 수정 쉬움</td>
+</tr>
+<tr>
+<td>화면</td>
+<td>Textual</td>
+<td>파이썬 TUI 중 가장 완성도 높음, 테스트 도구(<code>App.run_test()</code>) 제공</td>
+</tr>
+<tr>
+<td>YAML</td>
+<td>ruamel.yaml (왕복 모드)</td>
+<td>주석과 순서를 보존하며 저장</td>
+</tr>
+<tr>
+<td>엑셀</td>
+<td>openpyxl</td>
+<td>.xlsx 가져오기·내보내기</td>
+</tr>
+<tr>
+<td>생성기 템플릿</td>
+<td>Jinja2</td>
+<td>사내 형식에 맞게 템플릿만 바꿔 쓰기</td>
+</tr>
+<tr>
+<td>테스트</td>
+<td>pytest, pytest-textual-snapshot(권장)</td>
+<td>핵심 단위 테스트 + 화면 스냅샷</td>
+</tr>
+<tr>
+<td>배포</td>
+<td><code>pipx install</code> 기본, PyInstaller 단일 실행 파일(선택)</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>버전은 구현 시점의 안정판을 쓰고 <code>pyproject.toml</code>에 고정한다.</p>
+<h3 id="s3-2">3.2 디렉터리 구조 <span class="must">반드시</span></h3>
+<pre data-lang="text"><code>regforge/
+  pyproject.toml
+  regforge/
+    core/                 # 화면과 무관. Textual import 금지
+      model.py            # 4장 데이터 클래스
+      attrs.py            # 5장 속성(열) 레지스트리
+      project.py          # 프로젝트 로드/저장, 경로 관리
+      io_yaml.py          # 6장 YAML 읽기/쓰기
+      io_table.py         # 11장 엑셀/CSV 가져오기·내보내기
+      tree.py             # 8장 행 목록 만들기(접기, 필터)
+      query.py            # 12.5 필터 문법 파서
+      search.py           # 12.6 찾기·찾아 바꾸기 (정규식, 범위, 열 지정)
+      textops.py          # 7.15 문자 단위 편집 (지우기·바꾸기·넣기·복사)
+      validate.py         # 10장 검사
+      ops.py              # 7장 편집 연산
+      history.py          # 실행 취소/다시 실행
+      numfmt.py           # 숫자 파싱·표시
+      cellfmt.py          # 셀 값 파서 (레지스터 맵 포맷 3장): 필드 이름, 신호 연결, MUX, OVR
+    gen/
+      base.py             # 생성기 공통(평탄화, 이름 규칙)
+      c_header.py
+      sv_regblock.py
+      uvm_ral.py
+      csv_legacy.py       # 사내 기존 도구용 CSV
+      templates/*.j2
+    tui/
+      app.py              # Textual App, 모드·키 처리
+      grid.py             # 가상 스크롤 표 위젯 (Line API), 셀/문자 커서와 블록 강조
+      celledit.py         # 9.11 그 자리 편집 입력창 (INSERT)
+      keyinput.py         # 12.7 키 해석 (한글 자판 → 영문 키, Ctrl-v 대안)
+      bars.py             # 상단·상태·명령줄
+      panels.py           # 속성 패널, 출력 패널, 도움말
+      colpopup.py         # 열 설정 팝업
+      keymap.py           # 12장 키 표 (데이터로 정의)
+      theme.py            # 색
+    cli.py                # regforge 명령 (15장)
+  tests/
+    core/ gen/ tui/
+    fixtures/             # 샘플 프로젝트, 큰 데이터 생성기
+  docs/decisions.md
+</code></pre>
+<h3 id="s3-3">3.3 계층 규칙</h3>
+<ul>
+<li><code>tui</code>는 <code>core</code>와 <code>gen</code>을 부른다. 반대 방향 import는 금지한다.</li>
+<li>화면은 데이터를 바꾸고 싶으면 <code>core.ops</code>의 함수를 호출하고, 반환값(<code>OpResult</code>)을 상태줄에 보여준다.</li>
+<li>모든 변경 연산은 <code>history</code>를 통해 한 단위로 기록된다.</li>
+</ul>
+</section><section class="sec"><h2 id="s4">4. 데이터 모델</h2>
+<h3 id="s4-1">4.1 클래스 <span class="must">반드시</span></h3>
+<pre data-lang="python"><code>@dataclass
+class Field:
+    name: str                 # 식별자 + 선택적 [번호]…[구간]. 레지스터 안에서 유일 (reserved 제외, 4.6)
+    msb: int                  # 0..31
+    lsb: int                  # 0..msb
+    sw: str                   # 소프트웨어 접근: 5.3의 SW 값 중 하나
+    type: str = &quot;configuration&quot;   # configuration | status | constant
+    reset: int | None = None  # 필드 기준 값 (lsb로 시프트하기 전). None = 미지정, 0과 다름
+    title: str = &quot;&quot;
+    description: str = &quot;&quot;
+    attrs: dict[str, Any] = field(default_factory=dict)   # 나머지 속성(5장)
+
+@dataclass
+class Register:
+    uid: int                  # 세션 안에서만 유일한 내부 번호. 저장하지 않음
+    name: str                 # 맵 안에서 유일
+    offset: int               # 맵 기준 바이트 오프셋
+    fields: list[Field]       # lsb 오름차순 유지
+    title: str = &quot;&quot;
+    description: str = &quot;&quot;
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+@dataclass
+class Instance:
+    uid: int
+    name: str                 # 최상위 안에서 유일
+    map: str                  # 참조하는 맵 이름
+    offset: int               # base 기준 상대 오프셋
+    dim: int = 1              # 1이면 배열 아님
+    stride: int = 0           # dim&gt;1일 때 필수. 0이면 대상 맵 size로 간주
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+@dataclass
+class RegMap:
+    name: str                 # 프로젝트 안에서 유일, 소문자 권장
+    size: int                 # 바이트. 2의 거듭제곱 권장(검사 W)
+    registers: list[Register]  # 맵은 레지스터만 가진다. 인스턴스는 없다
+    title: str = &quot;&quot;
+    description: str = &quot;&quot;
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+@dataclass
+class Top:
+    name: str                 # IP 이름과 같다. 맵 이름과 겹치면 안 됨
+    base: int                 # 이 IP가 놓이는 절대 주소. 필수라서 기본값이 없다
+    instances: list[Instance] # offset = base 기준 상대 오프셋. 레지스터 목록은 없다
+    addr_width: int = 32      # 주소 공간 = 2^addr_width 바이트
+    description: str = &quot;&quot;
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+@dataclass
+class Project:                # IP 파일 하나 = 프로젝트 하나
+    path: Path                # IP 파일 경로
+    name: str                 # IP 이름
+    top: Top                  # 하나
+    maps: dict[str, RegMap]   # 파일에 적힌 순서 유지. 최상위는 여기 들어가지 않음
+    config: ProjectConfig     # 6.2: 내장 기본값 + 공용 설정을 합친 결과
+</code></pre>
+<h3 id="s4-2">4.2 불변 조건과 계산 값</h3>
+<ul>
+<li><code>Register.fields</code>는 항상 <code>lsb</code> 오름차순으로 정렬해 둔다(연산 뒤 정렬).</li>
+<li>맵 안의 레지스터 목록 순서는 저장 순서일 뿐, 화면 표시는 항상 <strong>오프셋 순</strong>이다.</li>
+<li>모델의 <code>name</code>은 파일에서 <strong>키</strong>로 적힌다(6.3). 파일에는 <code>name</code> 키가 없다. 같은 부모 아래 이름은 항상 유일하다. 단 예약 영역을 나타내는 필드 이름 <code>reserved</code>는 한 레지스터 안에 여러 번 나올 수 있다.</li>
+<li>레지스터 크기는 word 크기와 같고, 맵마다 두지 않고 공용 설정 <code>reg_width</code> 하나로 정한다(6.2).</li>
+<li>계산 값(저장 안 함, 편집 불가):<ul>
+<li>필드 폭 <code>W = msb - lsb + 1</code></li>
+<li>레지스터 리셋값 <code>RESET(reg) = OR( (field.reset &amp; mask(W)) &lt;&lt; lsb )</code>. 리셋이 미지정인 필드는 0으로 계산하고, 필드가 모두 미지정이면 레지스터도 미지정이다</li>
+<li>절대 주소 <code>ADDR = base + 인스턴스 offset + (요소 번호 × stride) + 레지스터 offset</code></li>
+<li>레지스터의 비트 사용량 <code>BITS(reg) = "사용비트/32"</code></li>
+<li>펌웨어 이름 <code>C_NAME = 접두어_레지스터[_필드]</code> (규칙은 6.2 <code>naming</code>)</li>
+</ul>
+</li>
+<li>구조는 항상 최상위 → 맵 → 레지스터 → 필드의 고정 깊이다. 맵이 맵을 참조하지 않으므로 순환 참조는 생길 수 없다.</li>
+</ul>
+<h3 id="s4-3">4.3 공유 정의와 사용 횟수</h3>
+<ul>
+<li><code>usage[map]</code> = 최상위 <code>instances</code>에서 그 맵을 참조한 횟수. 배열은 <code>dim</code>만큼 센다.</li>
+<li>예: <code>soc_top</code> 안에 <code>uart0~3 : uart_map</code> → <code>usage["uart_map"] = 4</code>. <code>dma_ch[0:7] : dma_ch_map</code> → <code>usage["dma_ch_map"] = 8</code>.</li>
+<li>어떤 연산이 <code>usage &gt; 1</code>인 맵을 바꾸면 결과 메시지에 반드시 <code>공유 정의 수정: uart_map → 4곳</code>을 붙인다.</li>
+</ul>
+<h3 id="s4-4">4.4 인스턴스별 예외(override) — v1에서는 넣지 않음</h3>
+<ul>
+<li>사용자 결정이 아직 없다. v1은 <strong>정의 수정 = 모든 인스턴스 반영</strong>만 지원한다.</li>
+<li>나중에 넣을 자리만 만든다: <code>Instance.attrs["override"]</code>에 <code>{ "REG.FIELD.reset": 3 }</code> 형식으로 담을 수 있게 키 이름을 예약한다. 로더는 이 키를 보존하되 사용하지 않는다.</li>
+</ul>
+<h3 id="s4-5">4.5 최상위와 맵의 구분 <span class="must">반드시</span></h3>
+<p>최상위와 맵은 종류가 다르다. 같은 IP 파일 안에서 키로 구분한다(6.3).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>항목</th>
+<th>최상위(Top)</th>
+<th>맵(RegMap)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>파일 안 위치</td>
+<td>파일 맨 위의 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code> (묶음 키 없음)</td>
+<td><code>maps:</code> 아래 맵 이름 키</td>
+</tr>
+<tr>
+<td>개수</td>
+<td>IP 파일당 정확히 하나</td>
+<td>여러 개</td>
+</tr>
+<tr>
+<td>레지스터</td>
+<td><strong>가질 수 없음</strong></td>
+<td>가짐 (상대 <code>offset</code>)</td>
+</tr>
+<tr>
+<td>인스턴스</td>
+<td>가짐 (<code>base</code> 기준 상대 <code>offset</code>)</td>
+<td><strong>가질 수 없음</strong></td>
+</tr>
+<tr>
+<td>절대 주소</td>
+<td><code>base</code> 하나를 가짐</td>
+<td>없음. 인스턴스되어야 정해짐</td>
+</tr>
+<tr>
+<td>범위</td>
+<td><code>addr_width</code> (2^addr_width 바이트)</td>
+<td><code>size</code></td>
+</tr>
+<tr>
+<td>다른 곳에 인스턴스</td>
+<td><strong>불가</strong></td>
+<td>가능 (최상위에서만)</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>절대 주소를 가진 값은 파일 전체에서 맨 위의 <code>base</code> <strong>하나뿐</strong>이다. 나머지 위치는 모두 상대 <code>offset</code>이다.</li>
+<li>파일 맨 위(맵 밖)에 <code>registers</code> 키가 있으면 로드 시 <code>E-TOP-REG</code>로 거부한다.</li>
+<li>인스턴스의 <code>map</code>이 IP 이름(최상위)을 가리키면 <code>E-INST-NOMAP</code>이다(최상위는 맵 목록에 없다).</li>
+<li>IP 이름과 같은 이름의 맵이 있으면 로드 시 <code>E-TOP-DUP</code>로 거부한다.</li>
+<li><code>ip</code> 또는 <code>base</code> 키가 없으면 로드 시 거부한다(<code>IP 이름 없음</code> / <code>base 없음</code>).</li>
+<li>파일에는 <code>top:</code> 묶음이 없지만, 모델에서는 이 네 키가 <code>Top</code> 객체 하나가 된다(4.1).</li>
+<li>인스턴스는 같은 파일의 <code>maps</code>에 있는 맵만 참조할 수 있다(다른 IP 파일 참조는 v1 범위 밖).</li>
+<li>맵 안에 <code>instances</code> 키가 있으면 로드 시 <code>E-MAP-INST</code>로 거부한다. 반복되는 블록(예: DMA 채널 8개)은 그 블록을 맵으로 만들고 최상위에서 배열 인스턴스로 배치한다.</li>
+</ul>
+<h3 id="s4-6">4.6 필드 이름: 비트 구간과 배열 <span class="must">반드시</span></h3>
+<p>필드 이름에는 대괄호를 붙일 수 있다. <strong>마지막 대괄호는 비트 구간</strong>이고, 그 앞의 대괄호는 모두 배열 번호다. 대괄호는 필드에만 쓴다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>이름</th>
+<th>기본 이름</th>
+<th>배열 번호</th>
+<th>비트 구간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EN</code></td>
+<td><code>EN</code></td>
+<td>없음</td>
+<td>없음</td>
+</tr>
+<tr>
+<td><code>key[127:96]</code></td>
+<td><code>key</code></td>
+<td>없음</td>
+<td>127:96</td>
+</tr>
+<tr>
+<td><code>test[3][4]</code></td>
+<td><code>test</code></td>
+<td>3</td>
+<td>4</td>
+</tr>
+<tr>
+<td><code>test[3][4:0]</code></td>
+<td><code>test</code></td>
+<td>3</td>
+<td>4:0</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>같은 맵에서 기본 이름이 같고 대괄호가 있는 필드들을 한 <strong>묶음</strong>이라 한다. 묶음은 여러 레지스터에 걸칠 수 있다.</li>
+<li>비트 구간의 폭은 <code>BITS</code>의 폭과 같아야 한다. 구간은 전체 필드에서의 위치, <code>BITS</code>는 레지스터 안에서의 위치다.</li>
+<li><strong>나눠 적은 필드</strong>(배열 번호 없음, <code>MUX</code> 없음): 0번 비트부터 최상위 비트까지 빈틈과 겹침 없이 채운다. RTL 포트는 전체 폭으로 하나다. 예: <code>key[127:0]</code>.</li>
+<li><strong>배열 필드</strong>: <code>MUX</code>에 적은 선택 신호가 대괄호를 앞에서부터 하나씩 맡는다. 남은 대괄호가 출력 포트의 폭이고, 남은 것이 없으면 1비트다. 배열 번호가 남으면 오류다.</li>
+<li>묶음은 포트를 함께 쓰므로 <code>CLK</code>, <code>OUT</code>, <code>OVR_EN</code>, <code>OVR_VAL</code>, <code>MUX</code>가 모두 같아야 한다. 나눠 적은 필드는 <code>IN</code>, <code>LOAD</code>도 같아야 한다.</li>
+<li>다른 필드를 가리킬 때는 같은 맵 안에서 <code>field: 레지스터.필드</code>로 적는다. 나눠 적은 필드 전체는 <code>field: key</code>로 적는다.</li>
+</ul>
+</section><section class="sec"><h2 id="s5">5. 속성(열) 레지스트리</h2>
+<p>내장 열은 레지스터 맵 포맷의 열(5.6)과, 이 프로그램이 계산하거나 인스턴스 배치에 쓰는 열이다. 회사나 프로젝트마다 다른 열이 더 있을 수 있다. 따라서 열은 코드에 박지 않고 <strong>레지스트리 + 프로젝트 설정</strong>으로 정의한다.</p>
+<h3 id="s5-1">5.1 속성 정의 구조</h3>
+<pre data-lang="python"><code>@dataclass
+class AttrDef:
+    key: str            # 열 이름. 대문자. 예: &quot;SW&quot;, &quot;MUX&quot;, &quot;MY_CUSTOM&quot;
+    title: str          # 머리글 표시 (보통 key와 같음)
+    label: str | None   # 레지스터 맵 포맷의 열 라벨. 예: &quot;Access&quot; (5.6). 포맷에 없으면 None
+    levels: str         # 값이 있는 단계: &quot;I&quot;, &quot;R&quot;, &quot;F&quot; 의 조합. 예: &quot;RF&quot;
+    type: str           # &quot;text&quot; | &quot;int&quot; | &quot;hex&quot; | &quot;enum&quot; | &quot;bool&quot; | &quot;bits&quot; | &quot;port&quot; | &quot;net&quot; | &quot;net_active&quot; | &quot;mux&quot; | &quot;override&quot;
+    width: int          # 기본 표시 폭(글자 수)
+    group: str          # 열 설정 팝업의 분류: 식별, 주소, 비트, 접근, 리셋, RTL, 펌웨어, 문서, 사용자
+    choices: list[str] | None = None   # enum일 때 허용값
+    default: Any = None                # 비어 있을 때 쓰는 값(표시는 흐리게)
+    derived: bool = False              # 계산 속성이면 True → 편집 불가
+    summary: str | None = None         # 접힌 레지스터 행에 보일 요약 방식: &quot;same_or_mixed&quot; | &quot;count&quot; | None
+    builtin: bool = True               # 내장 속성 여부
+</code></pre>
+<ul>
+<li>내장 속성은 의미가 정해져 있다(5.2). 값은 모델의 정식 필드(<code>name</code>, <code>offset</code>, <code>msb</code> 등) 또는 <code>attrs[key]</code>에 들어간다.</li>
+<li>사용자 정의 속성은 공용 설정 <code>regforge.yaml</code>의 <code>columns:</code>에 선언한다(6.2). 값은 항상 <code>attrs[key]</code>에 들어간다.</li>
+<li>선언되지 않은 키가 YAML <code>attrs</code>에 있으면 <strong>지우지 말고 보존</strong>하며, 경고(W-ATTR-UNKNOWN)만 낸다.</li>
+</ul>
+<h3 id="s5-2">5.2 내장 속성 목록 <span class="must">반드시</span></h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>키</th>
+<th>단계</th>
+<th>타입</th>
+<th>계산</th>
+<th>저장 위치</th>
+<th>설명 / 표시 규칙</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NAME</td>
+<td>IRF</td>
+<td>text</td>
+<td></td>
+<td>파일의 키</td>
+<td>들여쓰기 + 접기 표시 + 이름. 인스턴스는 <code>uart0 : uart_map</code>, 배열은 <code>ch[0:7] : dma_ch_map</code>, 요소는 <code>ch[3] : dma_ch_map</code>. 필드는 대괄호까지 포함한 이름(4.6)</td>
+</tr>
+<tr>
+<td>ADDR</td>
+<td>IR</td>
+<td>hex</td>
+<td>✓</td>
+<td>—</td>
+<td>절대 주소. <code>0x4001_001C</code> 형식(4자리마다 <code>_</code>). 최상위 행은 <code>base</code>. 필드 행은 빈칸</td>
+</tr>
+<tr>
+<td>OFF</td>
+<td>IR</td>
+<td>hex</td>
+<td></td>
+<td>offset</td>
+<td>레지스터: <code>0x01C</code>. 인스턴스: <code>base</code> 기준 상대 오프셋 <code>0x0001_0000</code>. 요소: <code>+0x0C0</code>(편집 불가). 최상위 행: <code>base</code> 절대 주소(편집 가능)</td>
+</tr>
+<tr>
+<td>TYPE</td>
+<td>IRF</td>
+<td>enum</td>
+<td>I·R은 ✓</td>
+<td>Field.type</td>
+<td>객체 종류. 필드: <code>configuration</code>(기본), <code>status</code>, <code>constant</code>. 레지스터 행은 <code>register</code>, 인스턴스 행은 <code>addressmap</code>으로 흐리게 표시하고 편집 불가</td>
+</tr>
+<tr>
+<td>MAP</td>
+<td>I</td>
+<td>text</td>
+<td></td>
+<td>Instance.map</td>
+<td>인스턴스가 참조하는 맵 이름. 존재하는 맵만 허용</td>
+</tr>
+<tr>
+<td>SIZE</td>
+<td>I</td>
+<td>hex</td>
+<td></td>
+<td>RegMap.size</td>
+<td><code>4K</code>, <code>64K</code>, <code>0x40</code> 형식. 정의를 바꾸므로 공유 표시. 최상위 행은 <code>2^addr_width</code>를 표시하고 편집 불가</td>
+</tr>
+<tr>
+<td>DIM</td>
+<td>I</td>
+<td>int</td>
+<td></td>
+<td>Instance.dim</td>
+<td>배열 행에만 표시</td>
+</tr>
+<tr>
+<td>STRIDE</td>
+<td>I</td>
+<td>hex</td>
+<td></td>
+<td>Instance.stride</td>
+<td>배열 행에만 표시</td>
+</tr>
+<tr>
+<td>BITS</td>
+<td>F</td>
+<td>bits</td>
+<td></td>
+<td>msb/lsb</td>
+<td><code>7:4</code> 또는 <code>3</code>. 접힌 레지스터 행: <code>사용비트/32</code>(흐리게)</td>
+</tr>
+<tr>
+<td>W</td>
+<td>F</td>
+<td>int</td>
+<td>✓</td>
+<td>—</td>
+<td>필드 폭. 레지스터 행: <code>32</code></td>
+</tr>
+<tr>
+<td>SW</td>
+<td>F</td>
+<td>enum</td>
+<td></td>
+<td>Field.sw</td>
+<td>5.3 목록. 레지스터 행: 모두 같으면 그 값, 다르면 <code>혼합</code>(흐리게)</td>
+</tr>
+<tr>
+<td>RESET</td>
+<td>F</td>
+<td>hex</td>
+<td>레지스터는 ✓</td>
+<td>Field.reset</td>
+<td>필드: <code>0x4</code>. 미지정이면 빈칸(<code>0x0</code>과 다름). 레지스터: 계산된 32비트 <code>0x0000_0C01</code></td>
+</tr>
+<tr>
+<td>VOL</td>
+<td>RF</td>
+<td>enum</td>
+<td></td>
+<td>attrs</td>
+<td>소프트웨어가 접근하는 사이에 값이 바뀔 수 있는지. <code>true</code>, <code>false</code>, <code>calculate</code>. <code>calculate</code>는 필드에 <code>IN</code>이 있으면 참, 레지스터는 그 안의 필드 중 하나라도 <code>IN</code>이 있으면 참</td>
+</tr>
+<tr>
+<td>RTZ</td>
+<td>F</td>
+<td>bool</td>
+<td></td>
+<td>attrs</td>
+<td>값이 0으로 되돌아가는 필드. <code>true</code>/빈칸(=<code>false</code>)</td>
+</tr>
+<tr>
+<td>IN</td>
+<td>F</td>
+<td>net</td>
+<td></td>
+<td>attrs</td>
+<td>하드웨어가 필드에 넣는 값. <code>port:</code>, <code>port: 이름</code>, <code>field: 레지스터.필드</code>, <code>field activelow: …</code>, <code>number: 3</code></td>
+</tr>
+<tr>
+<td>LOAD</td>
+<td>F</td>
+<td>net_active</td>
+<td></td>
+<td>attrs</td>
+<td><code>IN</code>을 필드에 싣는 enable. <code>IN</code>의 표기 + <code>port activelow:</code></td>
+</tr>
+<tr>
+<td>OUT</td>
+<td>F</td>
+<td>port</td>
+<td></td>
+<td>attrs</td>
+<td>필드 값을 내보내는 포트. <code>port:</code>, <code>port: 이름</code></td>
+</tr>
+<tr>
+<td>CLK</td>
+<td>F</td>
+<td>port</td>
+<td></td>
+<td>attrs</td>
+<td>클럭 도메인. <code>port: clk_core</code>. 빈칸이면 버스 클럭(6.2 <code>rtl.clock</code>)</td>
+</tr>
+<tr>
+<td>MUX</td>
+<td>F</td>
+<td>mux</td>
+<td></td>
+<td>attrs</td>
+<td>배열 필드의 선택 신호. <code>port: tx_sel1[1:0], tx_sel0[2:0]</code>. 신호마다 폭을 반드시 적는다</td>
+</tr>
+<tr>
+<td>OVR_EN</td>
+<td>F</td>
+<td>override</td>
+<td></td>
+<td>attrs</td>
+<td>1이면 출력 포트에 <code>OVR_VAL</code>을 내보낸다. <code>port: 이름</code> 또는 <code>field: …</code>. 1비트</td>
+</tr>
+<tr>
+<td>OVR_VAL</td>
+<td>F</td>
+<td>override</td>
+<td></td>
+<td>attrs</td>
+<td>대신 내보낼 값. <code>port: 이름</code> 또는 <code>field: …</code>. 폭은 출력 포트와 같아야 한다</td>
+</tr>
+<tr>
+<td>TITLE</td>
+<td>IRF</td>
+<td>text</td>
+<td></td>
+<td>title</td>
+<td>문서용 제목. 한글 허용. 인스턴스 행은 참조하는 맵의 <code>title</code>이며, 정의를 바꾸므로 공유 표시. 최상위 행은 빈칸</td>
+</tr>
+<tr>
+<td>C_NAME</td>
+<td>RF</td>
+<td>text</td>
+<td>✓</td>
+<td>—</td>
+<td>6.2 <code>naming</code> 규칙으로 계산</td>
+</tr>
+<tr>
+<td>DESC</td>
+<td>IRF</td>
+<td>text</td>
+<td></td>
+<td>description</td>
+<td>설명. 한글 허용. 인스턴스 행은 참조하는 맵의 <code>description</code>이며, 정의를 바꾸므로 공유 표시</td>
+</tr>
+<tr>
+<td>CHK</td>
+<td>IRF</td>
+<td>text</td>
+<td>✓</td>
+<td>—</td>
+<td>검사 결과 요약. 10.3 표시 규칙</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="s5-3">5.3 SW 접근 타입</h3>
+<p>UVM의 접근 이름 25개다. 값마다의 읽기·쓰기 동작은 레지스터 맵 포맷 4장의 표를 따른다.</p>
+<p><code>RO, RW, RC, RS, WRC, WRS, WC, WS, WSRC, WCRS, W1C, W1S, W1T, W0C, W0S, W0T, W1SRC, W1CRS, W0SRC, W0CRS, WO, WOC, WOS, W1, WO1</code></p>
+<ul>
+<li>입력은 대소문자를 구분하지 않고 대문자로 저장한다.</li>
+<li>목록은 고정이다. 설정으로 늘릴 수 없다.</li>
+<li>읽을 수 없는 값은 <code>WO</code>, <code>WOC</code>, <code>WOS</code>, <code>WO1</code>이고, 쓸 수 없는 값은 <code>RO</code>, <code>RC</code>, <code>RS</code>다. 나머지는 읽고 쓸 수 있다.</li>
+</ul>
+<h3 id="s5-4">5.4 기본값 규칙</h3>
+<ul>
+<li>기본값(<code>default</code> 또는 5.2의 "기본" 규칙)은 <strong>저장하지 않는다</strong>. 사용자가 값을 직접 넣으면 그때 저장한다.</li>
+<li>필드의 <code>TYPE</code>은 기본값이 <code>configuration</code>이므로 <code>status</code>와 <code>constant</code>만 저장한다. 시트로 내보낼 때는 항상 적는다(11.2).</li>
+<li><code>RESET</code>에는 기본값이 없다. 적지 않으면 미지정이다.</li>
+<li>화면에서 기본값으로 채워진 칸은 흐린 색으로 표시해 "직접 넣은 값"과 구분한다.</li>
+</ul>
+<h3 id="s5-5">5.5 확장 기능 (내장, 선택 사용)</h3>
+<p>특정 IP에만 필요한 특수 기능은 IP별 설정으로 만들지 않고 <strong>프로그램에 내장</strong>한다. 필요가 생길 때마다 프로그램에 반영한다.</p>
+<ul>
+<li>내장 기능은 모두 <strong>선택 사용</strong>이다. IP 파일에 해당 속성을 적으면 동작하고, 적지 않으면 아무 영향이 없으며 파일에 흔적도 남지 않는다(5.4).</li>
+<li>기능을 추가하는 방법(반드시 이 순서):<ol>
+<li><code>attrs.py</code>에 내장 속성(<code>AttrDef</code>, <code>builtin=True</code>)을 등록한다.</li>
+<li>검사가 필요하면 <code>validate.py</code>에 규칙을 추가한다. 규칙은 <strong>그 속성을 쓴 객체에만</strong> 적용되어야 한다(쓰지 않는 IP에는 새 오류가 생기지 않는다).</li>
+<li>생성물에 반영해야 하면 생성기 공통 데이터와 템플릿에 넣는다.</li>
+<li>이 사양서 5.2(속성)와 10.2(규칙) 표에 행을 추가한다.</li>
+</ol>
+</li>
+<li>새 기능을 모르는 옛 버전 프로그램으로 열어도 값은 보존되고 <code>W-ATTR-UNKNOWN</code> 경고만 난다.</li>
+<li>IP 파일에는 형식 버전을 적지 않는다(버전 키가 없으면 버전 1). 기존 파일의 해석이 달라지는 변경이 생기면 그때 버전 키를 도입한다. 선택 속성 추가만으로는 필요 없다.</li>
+<li>지금 있는 선택 기능의 예: <code>MUX</code>(배열 필드 선택 출력), <code>OVR_EN</code>·<code>OVR_VAL</code>(출력 덮어쓰기).</li>
+</ul>
+<h3 id="s5-6">5.6 레지스터 맵 포맷과의 대응 <span class="must">반드시</span></h3>
+<p><code>spreadsheet-column-reference.md</code>의 열은 모두 내장 속성이다. 화면에서는 폭을 아끼려고 짧은 키를 쓰고, 시트에서는 포맷의 라벨을 쓴다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>시트 라벨</th>
+<th>열 키</th>
+<th>YAML 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Identifier</code></td>
+<td>NAME</td>
+<td>키</td>
+</tr>
+<tr>
+<td><code>Type</code></td>
+<td>TYPE</td>
+<td>맵·레지스터는 위치로 정해짐, 필드는 <code>type</code></td>
+</tr>
+<tr>
+<td><code>Offset</code></td>
+<td>OFF</td>
+<td><code>offset</code></td>
+</tr>
+<tr>
+<td><code>Position</code></td>
+<td>BITS</td>
+<td><code>bits</code></td>
+</tr>
+<tr>
+<td><code>Access</code></td>
+<td>SW</td>
+<td><code>sw</code></td>
+</tr>
+<tr>
+<td><code>Hardware Volatile</code></td>
+<td>VOL</td>
+<td><code>attrs.VOL</code></td>
+</tr>
+<tr>
+<td><code>Reset Value</code></td>
+<td>RESET</td>
+<td><code>reset</code></td>
+</tr>
+<tr>
+<td><code>Return To Zero</code></td>
+<td>RTZ</td>
+<td><code>attrs.RTZ</code></td>
+</tr>
+<tr>
+<td><code>Input Value</code></td>
+<td>IN</td>
+<td><code>attrs.IN</code></td>
+</tr>
+<tr>
+<td><code>Output Port</code></td>
+<td>OUT</td>
+<td><code>attrs.OUT</code></td>
+</tr>
+<tr>
+<td><code>Load Enable</code></td>
+<td>LOAD</td>
+<td><code>attrs.LOAD</code></td>
+</tr>
+<tr>
+<td><code>Clock Domain</code></td>
+<td>CLK</td>
+<td><code>attrs.CLK</code></td>
+</tr>
+<tr>
+<td><code>Title</code></td>
+<td>TITLE</td>
+<td><code>title</code></td>
+</tr>
+<tr>
+<td><code>Description</code></td>
+<td>DESC</td>
+<td><code>description</code></td>
+</tr>
+<tr>
+<td><code>Mux Selection</code></td>
+<td>MUX</td>
+<td><code>attrs.MUX</code></td>
+</tr>
+<tr>
+<td><code>Override Enable</code></td>
+<td>OVR_EN</td>
+<td><code>attrs.OVR_EN</code></td>
+</tr>
+<tr>
+<td><code>Override Value</code></td>
+<td>OVR_VAL</td>
+<td><code>attrs.OVR_VAL</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>시트의 <code>addressmap</code>은 이 프로그램의 <strong>맵과 그 인스턴스 하나</strong>에 해당한다(11.1).</li>
+<li><code>MAP</code>, <code>SIZE</code>, <code>DIM</code>, <code>STRIDE</code>는 시트에 없다. 같은 맵을 여러 번 쓰는 구조는 IP 파일의 인스턴스로 표현한다.</li>
+<li><code>ADDR</code>, <code>W</code>, <code>C_NAME</code>, <code>CHK</code>는 계산 속성이라 시트에 쓰지 않는다.</li>
+<li>시트의 그 밖의 라벨은 사용자 속성이며 <code>attrs</code>에 문자열로 보존한다. 자주 쓰는 것은 공용 설정 <code>columns:</code>에 선언한다.</li>
+<li>라벨과 정해진 값은 대소문자를 구분하지 않고, 이름은 구분한다.</li>
+</ul>
+</section><section class="sec"><h2 id="s6">6. 파일 형식</h2>
+<h3 id="s6-1">6.1 파일 배치</h3>
+<p><strong>IP 하나 = 파일 하나 = 프로젝트 하나.</strong> IP 파일에는 최상위 하나와 그 IP의 맵 전부가 들어간다.</p>
+<pre data-lang="text"><code>regs/                    # 폴더 이름·위치는 자유
+  regforge.yaml          # 공용 설정 (선택, 6.2). 여러 IP 파일이 함께 쓴다
+  dma.reg.yaml           # IP 파일 (6.3): 최상위 + 맵 전부
+  uart.reg.yaml
+  .regforge/             # 개인 설정·백업. git 무시 권장
+    ui.yaml              # 개인 뷰·숨긴 열 (9.5). IP 이름별로 나눠 저장
+    backup/
+</code></pre>
+<ul>
+<li>IP 파일 확장자는 <code>.reg.yaml</code>이다.</li>
+<li>공용 설정 찾기: IP 파일이 있는 폴더에서 시작해 상위 폴더로 올라가며 처음 만나는 <code>regforge.yaml</code>을 쓴다. <code>--config PATH</code>로 직접 지정할 수 있다. 없으면 내장 기본값만으로 연다(오류 아님).</li>
+<li><code>.regforge/</code>는 IP 파일과 같은 폴더에 만든다.</li>
+</ul>
+<h3 id="s6-2">6.2 설정 (공용 설정)</h3>
+<p>설정은 세 겹이다. 뒤쪽이 앞쪽을 덮는다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>순서</th>
+<th>어디</th>
+<th>무엇</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>내장 기본값</td>
+<td>5.2 내장 열, 기본 뷰, 10.2 기본 검사 수준</td>
+</tr>
+<tr>
+<td>2</td>
+<td>공용 설정 <code>regforge.yaml</code></td>
+<td>팀·프로젝트 공통 열, 뷰, 검사 수준, 출력, RTL 생성 설정</td>
+</tr>
+<tr>
+<td>3</td>
+<td>개인 설정 <code>.regforge/ui.yaml</code></td>
+<td>화면 상태만: 뷰·숨긴 열(9.4, 9.5), 이동 단위(9.12), 접기 상태(8.4)</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>IP별 설정은 두지 않는다.</strong> IP 파일에는 레지스터 데이터만 들어간다. 어떤 IP에만 필요한 기능은 프로그램 내장 기능으로 추가한다(5.5).</li>
+</ul>
+<p><strong>공용 설정 <code>regforge.yaml</code></strong></p>
+<pre data-lang="yaml"><code>version: 1
+reg_width: 32                 # 레지스터 크기 = word 크기 (비트). v1은 32만
+
+rtl:                          # RTL 생성 설정. 시트와 IP 파일에는 적지 않는다
+  bus: { protocol: apb }      # 버스 프로토콜. 버스 포트 이름은 ports: 로 바꿀 수 있다
+  clock: { port: pclk }       # 버스 클럭. CLK가 빈 필드가 쓴다
+  reset: { port: rst_n, active: low, timing: async }
+  port_name: &quot;{reg_lower}_{name_lower}&quot;   # 나눠 적은 필드와 배열은 {name_lower}만 쓴다
+  input_affix: { prefix: &quot;&quot;, suffix: _i }
+  output_affix: { prefix: &quot;&quot;, suffix: _o }
+  sync: two_stage             # CLK가 버스 클럭과 다른 필드에 쓰는 동기화 회로
+
+naming:
+  c_name: &quot;{map_prefix}_{reg}{_field}&quot;   # map_prefix = 맵 이름에서 &quot;_map&quot; 제거 후 대문자
+
+columns:                      # 사용자 정의 속성 (내장 속성은 적지 않음)
+  - key: PARITY_GRP
+    title: PARITY_GRP
+    levels: F
+    type: enum
+    choices: [A, B, C]
+    width: 6
+    group: 사용자
+  - key: SAFETY
+    levels: RF
+    type: bool
+    width: 6
+    group: 사용자
+
+views:                        # 팀 공유 뷰. 순서가 곧 표시 순서. NAME은 항상 첫 열
+  기본: [NAME, ADDR, OFF, BITS, W, TYPE, SW, RESET, DESC, CHK]
+  주소: [NAME, ADDR, OFF, MAP, SIZE, DIM, STRIDE, BITS, W, CHK]
+  RTL:  [NAME, ADDR, OFF, BITS, W, TYPE, SW, RESET, RTZ, IN, LOAD, OUT, CLK, MUX, OVR_EN, OVR_VAL, CHK]
+  FW:   [NAME, ADDR, OFF, BITS, W, SW, RESET, VOL, C_NAME, DESC]
+  검증: [NAME, ADDR, OFF, BITS, TYPE, SW, RESET, VOL, RTZ, CHK]
+  문서: [NAME, ADDR, OFF, BITS, SW, RESET, TITLE, DESC]
+  # &quot;모두&quot; 뷰는 자동 생성: 모든 내장 + 사용자 속성
+
+checks:                       # 검사 수준 조정 (10장 ID 기준)
+  W-ALIGN-SIZE: off
+  E-RESET-WIDTH: error
+
+outputs:                      # 생성기 (12장 :gen, 15장 CLI)
+  - kind: c_header
+    out: out/include/{ip}_{map}_regs.h
+    per: map
+  - kind: csv_legacy
+    out: out/{ip}_regs_for_tool.csv
+    mapping: legacy_csv.yaml
+</code></pre>
+<ul>
+<li><code>rtl:</code>의 값은 예시다. 실제 값은 프로젝트에서 정한다(18.1). RTL을 생성하지 않으면 없어도 된다.</li>
+<li>IP 파일을 공용 설정 없이 열면, 공용 설정에만 선언된 열의 값은 보존되고 <code>W-ATTR-UNKNOWN</code> 경고만 난다.</li>
+</ul>
+<h3 id="s6-3">6.3 IP 파일 (*.reg.yaml)</h3>
+<pre data-lang="yaml"><code>ip: dma                       # IP 이름 = 최상위 이름 (필수)
+base: 0x4002_0000             # 이 IP의 절대 주소. 파일에서 유일한 절대 주소 (필수)
+addr_width: 32                # 선택. 기본 32면 생략
+description: DMA 컨트롤러      # 선택
+instances:                    # 맵 배치. 여기에만 있다. 키가 인스턴스 이름
+  core: { map: dma_map, offset: 0x000 }
+  ch: { map: dma_ch_map, offset: 0x040, dim: 8, stride: 0x40 }
+
+maps:                         # 맵 정의들. 키가 맵 이름
+  dma_map:
+    size: 0x40
+    description: DMA 공통
+    registers:                # 키가 레지스터 이름
+      CTRL:
+        offset: 0x000
+        description: DMA 제어
+        fields:               # 키가 필드 이름
+          EN: { bits: &quot;0&quot;, sw: RW, reset: 0x1, description: 블록 활성 }
+          MODE: { bits: &quot;5:4&quot;, sw: RW, attrs: { OUT: &quot;port:&quot; } }
+          reserved:           # 여러 번 나올 수 있는 유일한 이름. 값이 목록이다
+            - { bits: &quot;3:1&quot;, sw: RO }
+            - { bits: &quot;31:6&quot;, sw: RO }
+      INT_STAT:
+        offset: 0x018
+        fields:
+          DONE: { bits: &quot;0&quot;, type: status, sw: W1C, attrs: { IN: &quot;port:&quot;, LOAD: &quot;port:&quot; } }
+      KEY_0:
+        offset: 0x020
+        fields:
+          &quot;key[31:0]&quot;: { bits: &quot;31:0&quot;, sw: WO }   # 나눠 적은 필드 (4.6)
+      KEY_1:
+        offset: 0x024
+        fields:
+          &quot;key[63:32]&quot;: { bits: &quot;31:0&quot;, sw: WO }
+  dma_ch_map:
+    size: 0x40
+    registers:
+      CFG:
+        offset: 0x000
+        fields:
+          EN: { bits: &quot;0&quot;, sw: RW }
+</code></pre>
+<ul>
+<li>파일 맨 위의 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>instances</code>가 곧 최상위(4.5)다. 별도의 <code>top:</code> 묶음이나 형식 버전 키는 두지 않는다.</li>
+<li>맨 위에 올 수 있는 키는 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>description</code>, <code>instances</code>, <code>maps</code>뿐이며 이 순서로 저장한다. <code>ip</code>와 <code>base</code>는 필수(항상 적는다), <code>addr_width</code>(기본 32)와 <code>description</code>은 선택이다. 이 밖의 키(<code>registers</code>, <code>settings</code> 등)는 로드 오류다.</li>
+<li><strong>이름은 모두 키로 적는다.</strong> 인스턴스·맵·레지스터·필드 모두 <code>이름: 내용</code> 형태이며 <code>name</code>이나 <code>identifier</code> 같은 키는 없다. 목록 기호(<code>-</code>)는 필드 이름 <code>reserved</code>에만 쓴다. 한 레지스터에 예약 영역이 여러 개일 수 있기 때문이며, 하나뿐이어도 목록으로 적는다.</li>
+<li>각 단계에 올 수 있는 키:</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>단계</th>
+<th>키</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>인스턴스</td>
+<td><code>map</code>, <code>offset</code>, <code>dim</code>, <code>stride</code>, <code>attrs</code></td>
+</tr>
+<tr>
+<td>맵</td>
+<td><code>size</code>, <code>title</code>, <code>description</code>, <code>registers</code>, <code>attrs</code></td>
+</tr>
+<tr>
+<td>레지스터</td>
+<td><code>offset</code>, <code>title</code>, <code>description</code>, <code>fields</code>, <code>attrs</code></td>
+</tr>
+<tr>
+<td>필드</td>
+<td><code>bits</code>, <code>type</code>, <code>sw</code>, <code>reset</code>, <code>title</code>, <code>description</code>, <code>attrs</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>같은 부모 아래 같은 이름(키)을 두 번 적으면 로드 시 <code>E-DUP-NAME</code>으로 거부하고 줄 번호를 알려준다. 필드 이름은 대괄호까지 포함해 비교한다.</li>
+<li><code>reset</code>을 적지 않으면 <strong>미지정</strong>이다. 0이면 <code>reset: 0x0</code>으로 적는다.</li>
+<li>맵 안의 <code>instances</code>는 로드 오류(<code>E-MAP-INST</code>)다.</li>
+<li>구조는 항상 4단이다: 최상위 → 맵 인스턴스 → 레지스터 → 필드.</li>
+<li><code>base</code>는 파일 맨 위에만 있다. 인스턴스와 레지스터의 위치는 모두 상대 <code>offset</code>이다.</li>
+<li>주소 계산 예: <code>dma/ch[3]#CFG</code> = <code>0x4002_0000 + 0x040 + 3×0x40 + 0x000</code> = <code>0x4002_0100</code>.</li>
+<li><code>base</code>만 바꾸면 IP 전체가 다른 주소로 옮겨진다. 맵 정의는 바뀌지 않는다.</li>
+<li>맵 하나를 최상위에 여러 번 인스턴스할 수 있다. 맵의 <code>size</code>는 그 맵의 레지스터가 차지하는 범위다.</li>
+<li>필드가 없는 레지스터는 <code>fields: {}</code>로, 레지스터가 없는 맵은 <code>registers: {}</code>로 쓴다.</li>
+</ul>
+<h3 id="s6-4">6.4 저장 규칙 <span class="must">반드시</span></h3>
+<ul>
+<li><strong>결정적 출력</strong>: 같은 데이터는 항상 같은 텍스트로 저장되어야 git 차이가 최소가 된다.<ul>
+<li>맵은 파일에 있던 순서를 유지하고, 새 맵은 끝에 붙인다.</li>
+<li>레지스터는 오프셋 순, 인스턴스는 오프셋 순, 필드는 lsb 오름차순으로 저장한다.</li>
+<li>숫자: 오프셋·주소·크기는 16진수 대문자(<code>0x01C</code>, 4자리 넘으면 <code>0x4001_0000</code>처럼 8자리), 리셋은 <code>0x</code> 16진수, dim·addr_width는 10진수.</li>
+<li><code>bits</code>는 따옴표 문자열 <code>"7:6"</code> / <code>"0"</code>.</li>
+<li>필드와 인스턴스는 <code>이름: { ... }</code> 한 줄 형식을 기본으로 하되 description이 60자를 넘으면 블록 형식으로 쓴다. 정렬용 공백은 넣지 않는다.</li>
+<li>이름 키는 따옴표 없이 쓴다. 단 YAML이 값으로 읽는 단어(<code>true</code>, <code>false</code>, <code>null</code>, <code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code>, <code>y</code>, <code>n</code>, 대소문자 무관)는 <code>"ON":</code>처럼 따옴표를 붙여 저장한다. 로드할 때 이름 키는 항상 문자열로 다룬다.</li>
+<li>대괄호가 있는 이름은 <code>"key[31:0]":</code>처럼 항상 따옴표를 붙인다. 신호 연결 값도 <code>"port:"</code>, <code>"port: sel[1:0]"</code>처럼 항상 따옴표를 붙인다.</li>
+<li>기본값과 같은 속성은 쓰지 않는다(5.4).</li>
+</ul>
+</li>
+<li><strong>주석 보존</strong>: 사용자가 YAML에 단 주석은 왕복 저장에서 가능한 한 보존한다(ruamel 왕복 모드). 보존이 불가능한 경우(행 삭제 등)는 그 주석만 사라진다.</li>
+<li><strong>안전 저장</strong>: 임시 파일에 쓰고 원자적으로 바꾼다. 저장 직전 원본을 <code>.regforge/backup/&lt;파일&gt;.&lt;시각&gt;</code>에 남긴다(최근 20개 유지).</li>
+<li><strong>변경이 없으면 쓰지 않는다.</strong> IP 파일과 공용 설정 파일은 따로 판단한다(공용 설정은 <code>S</code>로 팀 뷰를 저장할 때만 바뀐다).</li>
+<li><strong>외부 변경 감지</strong>: 저장 전에 파일 수정 시각을 비교해 외부에서 바뀌었으면 저장을 멈추고 상태줄에 알린다(<code>:w!</code>로 강제, <code>:e!</code>로 다시 읽기).</li>
+</ul>
+<h3 id="s6-5">6.5 숫자 입력 문법 (<code>numfmt.parse</code>)</h3>
+<p>허용: <code>0x1C</code>, <code>0x4001_001C</code>, <code>28</code>, <code>4K</code>(=4096), <code>64K</code>, <code>1M</code>, <code>+0x40</code>, <code>-4</code>. 밑줄은 무시. 그 외는 오류 메시지 <code>숫자가 아님</code>.</p>
+</section><section class="sec"><h2 id="s7">7. 편집 연산 (core/ops.py)</h2>
+<h3 id="s7-1">7.1 공통 규약</h3>
+<p>모든 연산은 다음 형태다.</p>
+<pre data-lang="python"><code>def op_xxx(project, targets: Selection, ...) -&gt; OpResult
+@dataclass
+class OpResult:
+    ok: int                 # 실제로 바뀐 대상 수
+    skipped: int            # 해당 없음·잘못된 값으로 건너뛴 수
+    message: str            # 상태줄에 보일 한 줄
+    level: str              # &quot;info&quot; | &quot;error&quot;
+    touched_maps: set[str]  # 공유 정의 메시지용
+    new_cursor: RowKey | None
+</code></pre>
+<ul>
+<li>연산은 <code>history.begin(label)</code> … <code>history.commit()</code>으로 감싼다. <strong>연산 하나 = 실행 취소 한 번</strong>.</li>
+<li><code>ok == 0</code>이면 아무것도 기록하지 않고 <code>level="error"</code>로 이유를 돌려준다.</li>
+<li>메시지 끝에는 <code>touched_maps</code> 중 <code>usage &gt; 1</code>인 것을 <code>· 공유 정의 수정: uart_map → 4곳</code> 형식으로 붙인다.</li>
+<li>연산 뒤에는 검사(10장)를 다시 돌리고 행 목록(8장)을 다시 만든다. 커서는 같은 객체를 가리키도록 복원한다(없으면 같은 위치 번호).</li>
+</ul>
+<h3 id="s7-2">7.2 선택(Selection)</h3>
+<ul>
+<li>화면은 행 번호 범위와 열 키 목록을 넘긴다. 핵심은 이것을 <strong>대상 객체 목록</strong>으로 바꾼다.</li>
+<li><strong>같은 객체 중복 제거</strong>: 같은 맵 정의의 같은 레지스터가 두 인스턴스(예: uart0, uart1)에서 함께 선택되면 한 번만 바꾼다. 중복 판정 키는 <code>(속성 키, 맵 이름, 레지스터 이름, 필드 이름)</code>이다. <code>reserved</code> 필드는 lsb까지 비교한다.</li>
+<li>필터로 보이지 않는 행은 선택에 들어가지 않는다(행 목록에 없으므로 자동으로 만족).</li>
+</ul>
+<h3 id="s7-3">7.3 값 바꾸기 <code>set(cols, value)</code></h3>
+<ul>
+<li>대상: 선택된 행 × 선택된 열.</li>
+<li>각 칸마다:<ol>
+<li>열이 계산 속성이면 → 건너뜀</li>
+<li>행의 단계가 열의 <code>levels</code>에 없으면 → 건너뜀 (예: 필드 행의 OFF)</li>
+<li>최상위 행이면 → OFF(=<code>base</code>)와 DESC만 적용, 그 외 열은 건너뜀</li>
+<li>값 검증 실패(타입·허용값) → 건너뜀, 마지막 오류 메시지 기억</li>
+<li>통과하면 적용</li>
+</ol>
+</li>
+<li>메시지: <code>적용 12 · 건너뜀 30</code> (+ 오류가 있었으면 <code>(허용 값: RW RO …)</code>) (+ 공유 정의).</li>
+<li>접힌 레지스터 행에서 필드 전용 열(SW 등)을 바꾸려 하면 <strong>건너뛴다</strong>(요약값은 편집 대상이 아님). 메시지에 건너뜀으로 센다.</li>
+<li>특수 열:<ul>
+<li>BITS: <code>7:4</code>, <code>[7:4]</code>, <code>3</code> 허용. msb&lt;lsb로 입력하면 자동으로 뒤집는다.</li>
+<li>NAME: <code>^[A-Za-z_][A-Za-z0-9_]*$</code>. 필드는 뒤에 <code>[번호]</code>…<code>[구간]</code>을 붙일 수 있다(4.6). <code>reserved</code>가 아닌데 같은 부모 안에 이미 있는 이름이면 거부한다(<code>이름 중복 CTRL</code>). 이름은 파일의 키이므로 중복 상태로 저장할 수 없다. 이름을 바꿔 <code>field:</code> 참조가 끊기면 검사 오류(<code>E-REF-NOFIELD</code>)로 보여준다.</li>
+<li>MAP: 존재하지 않는 맵이면 거부. 최상위 이름도 거부.</li>
+<li>TYPE: 필드 행에서만 바꾼다. <code>configuration</code>, <code>status</code>, <code>constant</code>.</li>
+<li>IN·LOAD·OUT·CLK·MUX·OVR_EN·OVR_VAL: 레지스터 맵 포맷 3장의 문법으로 검증한다(<code>core/cellfmt.py</code>). 틀리면 거부하고 <code>형식 오류 · 예: port: 이름</code>처럼 예를 보여준다.</li>
+<li>RESET: <code>0x</code> 16진수, <code>0b</code> 2진수 외에 6.5의 숫자도 받는다. 저장은 16진수다.</li>
+<li>SIZE: 맵 정의를 바꾸므로 공유 정의 메시지 대상.</li>
+<li>TITLE·DESC: 인스턴스 행에서는 참조하는 맵의 값을 바꾸므로 SIZE처럼 공유 정의 메시지 대상.</li>
+<li>OFF: 배열 요소 행은 거부(<code>배열 요소는 STRIDE로 결정</code>). 최상위 행은 <code>base</code>를 바꾸며 모든 절대 주소가 함께 바뀐다(메시지 <code>base 0x4002_0000 · 주소 전체 이동</code>).</li>
+</ul>
+</li>
+</ul>
+<h3 id="s7-4">7.4 삭제 <code>delete()</code></h3>
+<ul>
+<li>레지스터 행 → 레지스터 삭제. <strong>접혀 있으면 필드도 함께 사라진다</strong>는 점을 메시지에 표시: <code>삭제: 레지스터 4 (접힌 필드 23개 포함)</code>.</li>
+<li>필드 행 → 필드 삭제. 같은 연산에서 그 필드의 레지스터도 삭제 대상이면 필드는 따로 세지 않는다.</li>
+<li>인스턴스·배열 행 → 최상위에서 인스턴스 삭제. 배열 요소 행은 삭제 불가(건너뜀).</li>
+<li>최상위 행 → 건너뜀.</li>
+<li>이 연산은 일반 모드 <code>dd</code>와 행 선택(<code>V</code>) 후 <code>d</code>에서만 쓴다. 블록 선택(<code>Ctrl-v</code>) 후 <code>d</code>는 행을 지우지 않고 칸을 비운다(셀 단위 7.12, 문자 단위 7.15).</li>
+</ul>
+<h3 id="s7-5">7.5 밀기/당기기 <code>shift(n)</code> 와 <code>shift_by(amount)</code></h3>
+<ul>
+<li><code>&gt;</code> = <code>+n</code> 단위, <code>&lt;</code> = <code>-n</code> 단위. <code>n</code>은 숫자 접두(예 <code>4&gt;</code>), 없으면 1.</li>
+<li>단위: 레지스터 = 4바이트, 필드 = 1비트, 인스턴스 = 대상 맵 크기.</li>
+<li><code>:shift +0x40</code>은 레지스터·인스턴스에 바이트 단위, 필드에 비트 단위 그대로 적용.</li>
+<li>음수로 0 아래가 되면 0에서 멈춘다(레지스터·인스턴스). 필드가 0..31을 벗어나면 그 필드는 건너뛴다.</li>
+<li><strong>리플(뒤쪽 자동 밀기)은 v1 기본 동작이 아니다.</strong> 밀어서 생긴 충돌은 검사 오류로 보여준다.</li>
+<li>선택(MAY) 확장 <code>:shift +0x40 --ripple=push|absorb</code>:<ul>
+<li><code>push</code>: 이동 결과와 겹치는 뒤쪽 레지스터를 겹치지 않을 때까지 같이 민다.</li>
+<li><code>absorb</code>: 뒤쪽 빈칸을 먼저 소비하고, 모자란 만큼만 민다.</li>
+<li>적용 전에 미리보기(9.8)를 보여주고 <code>Enter</code>로 확정한다.</li>
+</ul>
+</li>
+</ul>
+<h3 id="s7-6">7.6 추가 <code>add()</code> (<code>o</code> 키)</h3>
+<ul>
+<li>커서가 레지스터 행: 같은 맵에서 <code>현재 오프셋 + 4</code>부터 비어 있는 첫 4바이트 정렬 오프셋에 <code>NEW_REG</code>(이름 중복 시 <code>NEW_REG_2</code>…)를 만든다. 필드 하나 <code>DATA [31:0] configuration RW reset 0x0</code>.</li>
+<li>커서가 인스턴스·요소 행: 그 인스턴스가 참조하는 맵의 오프셋 0부터 비어 있는 첫 자리.</li>
+<li>커서가 필드 행: 같은 레지스터의 가장 낮은 빈 비트에 1비트 필드 <code>NEW_F</code> 추가.</li>
+<li>커서가 최상위 행: 거부. 메시지 <code>최상위에는 레지스터를 둘 수 없음 · :inst 로 인스턴스 추가</code>.</li>
+<li>빈 자리 판정: 같은 맵의 다른 레지스터가 차지한 오프셋을 피한다.</li>
+<li>추가 뒤 커서는 새 행, 열은 NAME. 메시지 <code>레지스터 추가 0x00C · i 로 이름 편집</code>.</li>
+</ul>
+<h3 id="s7-7">7.7 복사/붙여넣기 <code>yank()</code> / <code>paste()</code></h3>
+<ul>
+<li><code>yy</code>(일반) 또는 선택 후 <code>y</code>: 레지스터 행이 하나라도 있으면 레지스터들을(필드 포함) 복사, 아니면 필드들을 복사. 깊은 복사로 보관.</li>
+<li><code>p</code>:<ul>
+<li>레지스터를 복사했으면 커서 행의 맵에 붙인다. 시작 위치는 커서 레지스터 오프셋 + 4(인스턴스 행이면 0). 각 레지스터를 빈 자리에 차례로 놓는다. 이름 중복은 <code>_2</code>, <code>_3</code> 접미. 대괄호가 있는 필드는 같은 묶음(4.6)과 겹치지 않게 기본 이름에 붙인다(<code>key_2[31:0]</code>).</li>
+<li>필드를 복사했으면 커서의 레지스터(레지스터 행 또는 필드 행의 부모)에 같은 폭의 빈 비트를 찾아 놓는다. 자리가 없으면 건너뜀.</li>
+<li>커서가 최상위 행이면 거부(<code>최상위에는 레지스터를 둘 수 없음</code>).</li>
+</ul>
+</li>
+<li>메시지 <code>레지스터 8개 붙여넣기 · 공간 부족 1</code>.</li>
+</ul>
+<h3 id="s7-8">7.8 순번 할당 <code>:seq START [STEP]</code></h3>
+<ul>
+<li>선택된 레지스터 행을 화면 순서대로 <code>START, START+STEP, …</code> 오프셋으로 다시 놓는다. STEP 기본 4.</li>
+</ul>
+<h3 id="s7-9">7.9 반복 <code>.</code></h3>
+<ul>
+<li>마지막 <code>set</code>, <code>shift</code>, <code>clear</code>(7.12), <code>affix</code>(7.13) 연산을 현재 커서/선택에 다시 적용한다. 다른 연산은 반복 대상이 아니다.</li>
+</ul>
+<h3 id="s7-10">7.10 실행 취소 <code>u</code> / 다시 실행 <code>Ctrl-r</code></h3>
+<ul>
+<li>구현: 연산 전 변경될 맵들(최상위 포함)의 스냅샷(깊은 복사)을 저장하는 방식으로 시작한다. 성능 문제(14장 기준 미달)가 생기면 변경 기록(diff) 방식으로 바꾼다.</li>
+<li>최대 200단계. 저장(<code>:w</code>)해도 기록은 유지한다.</li>
+<li>메시지 <code>실행 취소: SW=RW</code> / <code>다시 실행: SW=RW</code>.</li>
+</ul>
+<h3 id="s7-11">7.11 인스턴스 추가 <code>:inst MAP NAME [@auto|@0xADDR] [dim=N stride=X]</code></h3>
+<ul>
+<li>인스턴스는 항상 최상위에 추가된다(커서 위치와 무관).</li>
+<li><code>@0xADDR</code>은 <code>base</code> 기준 상대 오프셋이다.</li>
+<li><code>@auto</code>: 최상위 안에서 대상 맵 크기로 정렬된 첫 빈 오프셋(0부터 찾는다).</li>
+<li><code>MAP</code>에 최상위 이름을 주면 거부한다.</li>
+<li>메시지 <code>uart4 : uart_map → 0x4001_5000 추가</code>.</li>
+</ul>
+<h3 id="s7-12">7.12 칸 비우기 <code>clear()</code></h3>
+<ul>
+<li>셀 단위에서 블록 선택 후 <code>d</code>·<code>x</code>, 또는 일반 모드 <code>x</code>(현재 칸 하나).</li>
+<li>대상: 선택된 행 × 선택된 열(일반 모드는 현재 칸). 7.3의 건너뛰기 규칙(계산 속성, 단계 불일치, 최상위)을 그대로 따른다.</li>
+<li>각 칸을 빈 값으로 바꾼다. <code>RESET</code>을 비우면 미지정이 된다(<code>0x0</code>이 아니다).</li>
+<li>빈 값이 허용되지 않는 열(NAME, BITS, SW, OFF, MAP, SIZE 등)은 값 검증에서 실패하므로 건너뛴다. 필드의 TYPE을 비우면 기본값 <code>configuration</code>이 된다.</li>
+<li>메시지: <code>비움 7칸 · 건너뜀 0</code>. 하나도 못 비우면 <code>비울 수 있는 칸이 없음 (이름·비트·SW·OFF는 비울 수 없음)</code>.</li>
+</ul>
+<h3 id="s7-13">7.13 앞/뒤에 붙이기 <code>affix(cols, text, front)</code></h3>
+<ul>
+<li>블록 선택(또는 행 선택) 후 <code>I</code>는 각 칸 값의 앞에, <code>A</code>는 뒤에 같은 글자를 붙인다. 예: NAME 3칸에 <code>I</code> → <code>UART_</code> → <code>UART_CTRL</code>, <code>UART_STATUS</code>….</li>
+<li>붙인 결과도 7.3의 값 검증을 거친다(예: NAME 형식, SW 허용값). 실패한 칸은 건너뛴다.</li>
+<li>입력이 빈 채로 확정하면 아무것도 바꾸지 않는다(<code>붙일 글자가 없음</code>).</li>
+<li>메시지: <code>앞에 붙임 3칸 · 건너뜀 0</code>.</li>
+</ul>
+<h3 id="s7-14">7.14 블록 복사/붙여넣기 (셀 단위)</h3>
+<ul>
+<li>셀 단위 블록 선택 후 <code>y</code>: 선택된 행 × 열의 <strong>원래 값</strong>을 2차원 표로 보관한다. 편집할 수 없는 칸은 빈 자리(null)로 보관한다.</li>
+<li><code>p</code>(블록을 복사해 둔 경우): 커서 칸을 맨 위 왼쪽으로 삼아, 보관한 표를 같은 모양으로 덮어쓴다. 행은 화면 행 목록 순서로, 열은 현재 뷰의 열 순서로 대응한다.</li>
+<li>대상 칸이 편집 불가이거나, 보관한 값이 빈 자리이거나, 값 검증에 실패하면 그 칸은 건너뛴다.</li>
+<li>메시지: <code>블록 복사 3행 × 2열 · 붙일 칸 맨 위 왼쪽에서 p</code> / <code>블록 붙여넣기 6칸 · 건너뜀 0</code>.</li>
+<li>레지스터·필드 행 복사(7.7)와 보관소를 함께 쓴다. 마지막에 복사한 것 하나만 남는다.</li>
+</ul>
+<h3 id="s7-15">7.15 문자 단위 편집 (core/textops.py)</h3>
+<p>문자 단위(9.12)에서만 쓰는 연산이다. 글자 위치는 <strong>칸의 원래 값</strong>(NAME은 들여쓰기·접기 표시를 뺀 이름) 기준 0부터 센다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>연산</th>
+<th>키</th>
+<th>동작</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>글자 지우기</td>
+<td>일반 <code>x</code>, <code>Nx</code></td>
+<td>커서 글자부터 N개를 지운다</td>
+</tr>
+<tr>
+<td>글자 바꾸기</td>
+<td>일반 <code>r</code> + 글자</td>
+<td>커서 글자 하나를 바꾼다</td>
+</tr>
+<tr>
+<td>그 자리 편집</td>
+<td>일반 <code>i</code> / <code>a</code></td>
+<td>9.11 입력창을 열고 입력 커서를 커서 글자 앞 / 뒤에 둔다</td>
+</tr>
+<tr>
+<td>블록 지우기</td>
+<td>블록 후 <code>x</code>·<code>d</code></td>
+<td>각 행의 <code>[a..b]</code> 글자를 지운다. 값이 <code>a</code>보다 짧은 행은 그대로 둔다</td>
+</tr>
+<tr>
+<td>블록 바꾸기</td>
+<td>블록 후 <code>c</code></td>
+<td>각 행의 <code>[a..b]</code>를 입력한 글자로 바꾼다. <code>a</code>보다 짧은 행은 그대로 둔다</td>
+</tr>
+<tr>
+<td>블록 앞에 넣기</td>
+<td>블록 후 <code>I</code></td>
+<td>각 행의 <code>min(a, 길이)</code> 위치에 입력한 글자를 넣는다</td>
+</tr>
+<tr>
+<td>블록 뒤에 넣기</td>
+<td>블록 후 <code>A</code></td>
+<td>각 행의 <code>min(b+1, 길이)</code> 위치에 입력한 글자를 넣는다</td>
+</tr>
+<tr>
+<td>블록 복사</td>
+<td>블록 후 <code>y</code></td>
+<td>각 행의 <code>[a..b]</code> 글자열을 목록으로 보관한다</td>
+</tr>
+<tr>
+<td>글자 붙여넣기</td>
+<td>일반 <code>p</code></td>
+<td>보관한 목록을 커서 행부터 한 줄씩, 각 행의 커서 글자 <strong>뒤</strong>(빈 값이면 맨 앞)에 넣는다</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>a</code>, <code>b</code>는 블록의 글자 범위(시작·끝, 끝 포함). 블록은 <strong>한 열 안</strong>에서만 만들어진다.</li>
+<li>결과 값은 7.3의 값 검증을 거친다. 실패한 칸은 건너뛴다.</li>
+<li>연산 하나 = 실행 취소 한 번. 메시지 예: <code>글자 지움 3칸 · 건너뜀 0 · 공유 정의 수정: uart_map → 4곳</code>.</li>
+</ul>
+<h3 id="s7-16">7.16 찾아 바꾸기 <code>substitute()</code> (core/search.py)</h3>
+<ul>
+<li>문법은 12.6. 범위:<ul>
+<li><code>:s</code> — 선택 범위(없으면 현재 행). 블록 선택 중이면 선택한 열만.</li>
+<li><code>:%s</code> — 전체. <strong>접힌 행까지 포함</strong>한다(접기 상태와 무관하게 모든 인스턴스·레지스터·필드). 필터가 걸려 있으면 필터에 맞는 것만.</li>
+<li>열 지정이 있으면 그 열만, 없으면 현재 뷰에 보이는 열 전부.</li>
+</ul>
+</li>
+<li>칸마다 원래 값에 정규식 치환을 하고, 값이 바뀐 칸만 7.3의 값 검증을 거쳐 적용한다. 일치가 없는 칸은 세지 않는다.</li>
+<li>같은 정의를 여러 인스턴스에서 만나도 한 번만 바꾼다(7.2 중복 제거).</li>
+<li><code>n</code> 플래그: 바꾸지 않고 <code>일치 24곳 · 12칸 (바꾸지 않음)</code>만 알린다.</li>
+<li>메시지: <code>바꿈 12칸 · 건너뜀 1 (허용 값: …) · 전체 · 공유 정의 수정: …</code>. 연산 하나 = 실행 취소 한 번.</li>
+<li>치환 뒤 찾을 말은 찾기 강조(9.13)에도 쓴다.</li>
+</ul>
+<h3 id="s7-17">7.17 찾기 <code>find()</code> (core/search.py)</h3>
+<ul>
+<li>찾기 대상은 현재 뷰의 열에 <strong>화면에 보이는 값</strong>(NAME은 이름)이다.</li>
+<li>접기 상태와 무관하게 전체 순회 순서(10.4와 같은 순서)에서 다음/이전 일치 행을 찾고, 그 행이 보이도록 조상들을 연다(필터가 있으면 필터 안에서만).</li>
+<li>커서는 그 행의 첫 일치 열로 옮긴다. 메시지 <code>/RX_LVL · 3/4행 · n 다음 N 이전</code>. 끝을 넘으면 처음으로 돌아가며 <code>처음부터 다시</code>를 붙인다.</li>
+</ul>
+</section><section class="sec"><h2 id="s8">8. 행 목록 만들기 (core/tree.py)</h2>
+<h3 id="s8-1">8.1 행 종류</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>종류</th>
+<th>단계</th>
+<th>예</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>top</td>
+<td>I</td>
+<td><code>▾ soc_top</code></td>
+</tr>
+<tr>
+<td>inst</td>
+<td>I</td>
+<td><code>▸ uart0 : uart_map</code></td>
+</tr>
+<tr>
+<td>arr</td>
+<td>I</td>
+<td><code>▸ timer[0:2] : timer_map</code></td>
+</tr>
+<tr>
+<td>elem</td>
+<td>I</td>
+<td><code>▸ timer[1] : timer_map</code> (arr 아래)</td>
+</tr>
+<tr>
+<td>reg</td>
+<td>R</td>
+<td><code>▸ INT_EN</code></td>
+</tr>
+<tr>
+<td>field</td>
+<td>F</td>
+<td><code>TX_DONE</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="s8-2">8.2 행 키(RowKey)</h3>
+<p>접기 상태와 커서 복원에 쓴다. 문자열로 만든다.</p>
+<ul>
+<li>최상위 <code>soc_top</code></li>
+<li>인스턴스 <code>soc_top/uart0</code>, 배열 <code>soc_top/timer</code>, 요소 <code>soc_top/timer[1]</code></li>
+<li>레지스터 <code>soc_top/uart0#INT_EN</code> (레지스터 <strong>이름</strong> 대신 세션 uid를 쓰면 이름 변경에도 접기가 유지된다 → <strong>uid 사용을 반드시</strong>: <code>soc_top/uart0#r123</code>)</li>
+<li>필드 <code>soc_top/uart0#r123.TX_DONE</code>, 배열 필드 <code>soc_top/uart0#r123.test[3][4:0]</code>, 예약 필드는 lsb를 붙여 <code>soc_top/uart0#r123.reserved@16</code></li>
+</ul>
+<h3 id="s8-3">8.3 순회 규칙</h3>
+<ol>
+<li>최상위 행을 넣는다(항상 한 개, 첫 행, 이름은 IP 이름). 열려 있으면 최상위의 인스턴스를 <strong>오프셋 오름차순</strong>으로 넣는다. 최상위 바로 아래에는 레지스터 행이 올 수 없다.</li>
+<li>맵의 자식 = 레지스터, <strong>오프셋 오름차순</strong>. 맵 아래에는 인스턴스 행이 올 수 없다.</li>
+<li>인스턴스(dim=1): inst 행, 열려 있으면 그 맵의 자식.</li>
+<li>배열(dim&gt;1): arr 행, 열려 있으면 요소 행 <code>dim</code>개, 각 요소가 열려 있으면 그 맵의 자식.</li>
+<li>레지스터: reg 행, 열려 있으면 필드 행(lsb 오름차순).</li>
+<li>깊이(depth)는 한 단계마다 1 증가. NAME 들여쓰기 = depth × 2칸.</li>
+</ol>
+<h3 id="s8-4">8.4 접기 상태</h3>
+<ul>
+<li><code>open: set[RowKey]</code>. 초기값: 최상위만 열림.</li>
+<li><code>zR</code>(모두 펼치기)는 모든 인스턴스·요소·레지스터 키를 넣는다. 2만 행 이상이어도 14장 성능 기준을 지켜야 한다.</li>
+<li>접기 상태는 세션 동안 유지하고, 종료 시 <code>.regforge/ui.yaml</code>에 저장(선택).</li>
+</ul>
+<h3 id="s8-5">8.5 필터와 행 목록</h3>
+<ul>
+<li>필터가 있으면: 일치하는 레지스터가 하나라도 있는 인스턴스만 보이고, 그런 인스턴스는 <strong>자동으로 열린 것처럼</strong> 순회한다(접기 상태 자체는 바꾸지 않음).</li>
+<li>레지스터는 일치할 때만 보인다. 필드 조건(<code>acc:</code> 등)으로 일치했으면 그 레지스터는 자동으로 펼쳐 일치한 필드만 보인다.</li>
+<li>필터를 지우면 원래 접기 상태로 돌아간다.</li>
+</ul>
+</section><section class="sec"><h2 id="s9">9. 화면 (tui)</h2>
+<h3 id="s9-1">9.1 화면 배치</h3>
+<pre data-lang="text"><code>┌ 1행  상단 막대: 이름 · 파일 · 레지스터/필드 수 · 변경 수 · 오류/경고 수
+├ 2행  뷰 막대: 뷰 목록(현재 뷰 반전) │ 열 표시 수/전체 · 숨김 수 · 빈 열 접힘 수 · 필터
+├ 3행  열 머리글 (회색 바탕)
+├ …    표 본문 (가상 스크롤)            │ (K 속성 패널, 켜면 오른쪽 40글자)
+├ 끝-1 상태줄: 모드 · 단위(셀/문자) · 선택 정보 · 메시지 · 대기 키 · 현재행/전체행
+└ 끝   명령줄: &quot;:&quot; 명령, &quot;/&quot; 찾기, &quot;\&quot; 필터 (칸 편집은 명령줄이 아니라 그 자리에서, 9.11)
+</code></pre>
+<h3 id="s9-2">9.2 색 (theme.py)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>용도</th>
+<th>색</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>바탕</td>
+<td><code>#0B0D10</code></td>
+</tr>
+<tr>
+<td>막대 바탕</td>
+<td><code>#1B2029</code></td>
+</tr>
+<tr>
+<td>기본 글자</td>
+<td><code>#C8CDD4</code></td>
+</tr>
+<tr>
+<td>흐린 글자(주소, 요약값, 기본값)</td>
+<td><code>#7F8894</code></td>
+</tr>
+<tr>
+<td>최상위 이름</td>
+<td><code>#5FD7E8</code> 굵게</td>
+</tr>
+<tr>
+<td>인스턴스·배열 이름</td>
+<td><code>#C792EA</code> 굵게</td>
+</tr>
+<tr>
+<td>레지스터 이름</td>
+<td><code>#FFFFFF</code> 굵게</td>
+</tr>
+<tr>
+<td>오류</td>
+<td><code>#FF7B72</code></td>
+</tr>
+<tr>
+<td>경고</td>
+<td><code>#E5C07B</code></td>
+</tr>
+<tr>
+<td>SW 색</td>
+<td>RW <code>#98C379</code>, RO <code>#5FD7E8</code>, W1C <code>#C792EA</code>, WO <code>#E5C07B</code>, 그 외 기본</td>
+</tr>
+<tr>
+<td>커서 행 바탕</td>
+<td><code>#1E2A3A</code></td>
+</tr>
+<tr>
+<td>커서 칸</td>
+<td>바탕 <code>#5FD7E8</code>, 글자 <code>#0B0D10</code></td>
+</tr>
+<tr>
+<td>행 선택(V) 바탕</td>
+<td><code>#24365A</code></td>
+</tr>
+<tr>
+<td>블록 선택 칸</td>
+<td>바탕 <code>#2D4470</code>, 글자 흰색</td>
+</tr>
+<tr>
+<td>숨김 표시 <code>⋮n</code></td>
+<td>머리글 <code>#E5C07B</code> on <code>#3A414C</code>, 본문 <code>┊</code> <code>#3A414C</code></td>
+</tr>
+<tr>
+<td>문자 단위 커서 글자</td>
+<td>바탕 <code>#5FD7E8</code>, 글자 <code>#0B0D10</code> (칸 전체가 아니라 한 글자)</td>
+</tr>
+<tr>
+<td>문자 블록</td>
+<td>바탕 <code>#2D4470</code>, 글자 흰색 (글자 범위만)</td>
+</tr>
+<tr>
+<td>찾기 일치 칸</td>
+<td>바탕 <code>#5C4A12</code>, 글자 <code>#FFE9A8</code></td>
+</tr>
+<tr>
+<td>편집 미리보기 칸</td>
+<td>바탕 <code>#2A2414</code>, 글자 <code>#E5C07B</code>, 기울임</td>
+</tr>
+<tr>
+<td>그 자리 편집 입력창</td>
+<td>바탕 <code>#13243A</code>, 테두리 <code>#5FD7E8</code> 1칸</td>
+</tr>
+<tr>
+<td>상태줄 모드 <code>-- INSERT --</code></td>
+<td>바탕 <code>#2F6B47</code></td>
+</tr>
+<tr>
+<td>상태줄 단위 <code>셀</code> / <code>문자</code></td>
+<td>바탕 <code>#2A3342</code> / <code>#6B3FA0</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>256색만 되는 터미널에서도 구분되도록 Textual 기본 색 변환에 맡긴다.</p>
+<h3 id="s9-3">9.3 표 그리기 (grid.py)</h3>
+<ul>
+<li><strong>반드시 가상 스크롤</strong>: 화면에 보이는 줄만 그린다. Textual의 <code>ScrollView</code> + Line API(<code>render_line(y)</code>가 한 줄의 <code>Strip</code>을 돌려주는 방식)로 구현한다. 내장 <code>DataTable</code>은 수만 행에서 느려질 수 있으므로 쓰지 않는다.</li>
+<li>칸 = 고정 폭(글자 수) + 오른쪽 여백 1칸. 칸 안 왼쪽 정렬, 넘치면 잘라낸다(말줄임표 없음).</li>
+<li>한글 등 전각 문자는 2칸으로 계산한다(Rich의 <code>cell_len</code> 사용).</li>
+<li>고정 열: <code>#</code>(행 번호, 오른쪽 정렬, 흐림)과 <code>NAME</code>은 가로 스크롤해도 왼쪽에 남는다.</li>
+<li>NAME 폭: <code>min(32, max(16, 화면폭 × 0.45))</code>.</li>
+<li>가로 스크롤: 커서 열이 보이도록 고정 열 뒤의 시작 열(colOff)을 조정한다. 왼쪽에 잘린 열이 있으면 <code>«</code>, 오른쪽에 더 있으면 <code>»</code> 표시와 개수(<code>12›</code>).</li>
+<li>DESC·CHK가 마지막 열이면 남은 폭만큼 늘리거나 줄인다(최소 8).</li>
+<li>숨긴 열 표시(9.5): 뷰 순서상 보이는 두 열 사이에 숨긴 열이 있으면 3칸짜리 <code>⋮n</code> 표시 열을 넣는다. 끝쪽 숨김은 <code>»</code> 칸에 <code>⋮n</code>으로 합친다.</li>
+<li>오류가 있는 행은 NAME을 오류색으로. 경고만 있으면 경고색.</li>
+<li>접힌 레지스터 행의 필드 전용 열은 요약값을 흐린 색으로.</li>
+</ul>
+<h3 id="s9-4">9.4 뷰</h3>
+<ul>
+<li>뷰 = 열 키의 순서 있는 목록. NAME은 항상 첫 열이며 숨기거나 옮길 수 없다.</li>
+<li>팀 뷰는 공용 설정 <code>regforge.yaml</code>의 <code>views</code>에서, 개인 뷰는 <code>.regforge/ui.yaml</code>에서 온다. 같은 이름이면 개인 뷰가 덮는다. <code>모두</code> 뷰는 자동이다.</li>
+<li>뷰 막대에서 개인적으로 수정된 뷰 이름 옆에 <code>*</code>.</li>
+<li><code>]v</code> / <code>[v</code>로 다음/이전 뷰, <code>:view 이름</code>으로 바로 전환.</li>
+</ul>
+<h3 id="s9-5">9.5 열 숨기기·보이기</h3>
+<ul>
+<li><code>zh</code>: 커서 열을 현재 뷰의 숨김 목록에 추가. 그 자리에 <code>⋮n</code> 표시. 메시지 <code>SW 숨김 · zs 로 다시 표시</code>.</li>
+<li><code>zs</code>: 커서 열 바로 뒤(뷰 순서 기준)에 연속으로 숨은 열들을 다시 보이게 한다. 없으면 이 뷰의 숨김을 모두 해제.</li>
+<li><strong>빈 열 자동 접기</strong>(설정, 기본 켬): 지금 화면에 보이는 행에서 값이 모두 빈 열은 <code>⋮n</code>으로 접는다. 단 커서 열과 블록 선택 중인 열은 접지 않는다. 화면이 스크롤되면 다시 계산한다.</li>
+<li>숨김 목록과 자동 접기 설정은 개인 설정(<code>.regforge/ui.yaml</code>)에 뷰별로 저장한다.</li>
+</ul>
+<h3 id="s9-6">9.6 열 설정 팝업 (<code>gc</code>)</h3>
+<pre data-lang="text"><code>열 설정 · 뷰 RTL*                                      닫기 Esc
+Space 켜기/끄기  J K 순서 이동  w 폭  s 개인 뷰로 저장  S 팀 뷰로 저장  /검색
+▶ [x] NAME       IRF 식별  폭 32  고정
+  [x] ADDR       IR  주소  폭 11
+  [ ] RTZ        F   리셋  폭  5  (숨김 ⋮)
+  ...
+  ── 이 뷰에 없는 열
+  [ ] MAP        I   주소  폭 13
+  ...
+  [x] 화면에 보이는 행이 모두 빈 열은 자동으로 ⋮ 로 접기
+      이 뷰를 기본값으로 되돌리기
+</code></pre>
+<ul>
+<li>위쪽은 현재 뷰의 열(순서대로), 아래쪽은 뷰에 없는 열.</li>
+<li><code>Space</code>: 뷰 안의 열이면 숨김 토글. 뷰 밖의 열이면 뷰 끝에 추가.</li>
+<li><code>J</code>/<code>K</code>: 뷰 안에서 순서 이동. <code>w</code>: 폭 입력. <code>/</code>: 이름·그룹·설명으로 검색해 일치 항목 강조, <code>n</code>으로 다음 일치.</li>
+<li><code>s</code>: 개인 뷰로 저장, <code>S</code>: 팀 뷰로 공용 설정 <code>regforge.yaml</code>에 저장(파일이 바뀌므로 확인 질문. 공용 설정 파일이 없으면 IP 파일 폴더에 새로 만든다).</li>
+<li><code>Enter</code>/<code>Esc</code>: 닫기(변경은 즉시 반영되어 있음).</li>
+</ul>
+<h3 id="s9-7">9.7 속성 패널 (<code>K</code>)</h3>
+<ul>
+<li>오른쪽 40글자 폭. 화면 폭이 100글자 미만이면 오버레이로 띄운다.</li>
+<li>현재 행의 <strong>모든 속성</strong>을 그룹별로 세로로 나열한다. 해당 단계에 값이 없고 비어 있는 속성은 생략.</li>
+<li>지금 표에 없는 열(뷰에 없음·숨김·빈 열 접힘)의 이름은 흐린 색.</li>
+<li>패널에 포커스(<code>Tab</code>)를 주면 <code>j</code>/<code>k</code>로 속성을 고르고 <code>Enter</code>/<code>i</code>로 편집, <code>H</code>로 그 열을 표에 꺼내기(뷰에 추가·숨김 해제).</li>
+<li>커서가 움직이면 패널 내용이 따라 바뀐다.</li>
+</ul>
+<h3 id="s9-8">9.8 출력 패널·미리보기</h3>
+<ul>
+<li><code>:gen</code>, <code>:w?</code>(저장될 YAML 미리보기), <code>:csv</code>, <code>:diff</code>, 리플 미리보기는 화면 위에 겹치는 패널로 보여준다. <code>j</code>/<code>k</code> 스크롤, <code>Esc</code>/<code>q</code> 닫기.</li>
+<li><code>:diff</code>: 마지막 저장 이후 바뀐 내용을 맵별 <code>-</code>/<code>+</code> 줄로 보여준다(레지스터·필드 단위).</li>
+</ul>
+<h3 id="s9-9">9.9 도움말 (<code>?</code>)</h3>
+<p>12장 키 표를 그대로 보여준다(keymap.py의 데이터에서 생성).</p>
+<h3 id="s9-10">9.10 마우스(보조)</h3>
+<ul>
+<li>행 클릭 → 커서 이동, 칸 클릭 → 열 이동, 더블클릭 → 접기 토글, 휠 → 스크롤.</li>
+<li>문자 단위에서 칸을 클릭하면 클릭한 글자 위치로 커서를 옮긴다.</li>
+<li>그 자리 편집 중 다른 곳을 클릭하면 <strong>먼저 편집을 확정</strong>한 뒤 커서를 옮긴다(확정이 커서 이동보다 앞서야 엉뚱한 행에 적용되지 않는다).</li>
+</ul>
+<h3 id="s9-11">9.11 그 자리 편집 (INSERT, tui/celledit.py) <span class="must">반드시</span></h3>
+<ul>
+<li>칸 편집은 명령줄이 아니라 <strong>편집할 칸 위치에 입력창을 겹쳐</strong> 띄운다(vim처럼 그 자리에서 입력).</li>
+<li>입력창의 위치·폭: 대상 칸의 위치와 폭에 맞춘다. 입력이 칸보다 길어지면 오른쪽으로 늘어나되 화면 끝을 넘지 않는다.</li>
+<li>상태줄 모드는 <code>-- INSERT --</code>, 선택 정보 자리에 <code>SW 편집 · Enter 확정 · Esc 취소</code>(블록이면 <code>· 3행에 적용 (노란 칸 미리보기)</code>).</li>
+<li>여는 방법과 초기 내용:</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>키</th>
+<th>단위</th>
+<th>대상 칸</th>
+<th>초기 내용</th>
+<th>확정 시</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>i</code></td>
+<td>셀</td>
+<td>현재 칸</td>
+<td>현재 값, 입력 커서는 끝</td>
+<td>7.3 set</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>셀</td>
+<td>현재 칸</td>
+<td>빈 칸</td>
+<td>7.3 set</td>
+</tr>
+<tr>
+<td>블록 <code>c</code></td>
+<td>셀</td>
+<td>블록 맨 위 왼쪽 칸</td>
+<td>빈 칸</td>
+<td>선택 칸 전부 7.3 set</td>
+</tr>
+<tr>
+<td>블록 <code>I</code> / <code>A</code></td>
+<td>셀</td>
+<td>블록 맨 위 왼쪽 칸</td>
+<td>빈 칸</td>
+<td>7.13 affix</td>
+</tr>
+<tr>
+<td><code>i</code> / <code>a</code></td>
+<td>문자</td>
+<td>현재 칸</td>
+<td>현재 값, 입력 커서는 커서 글자 앞 / 뒤</td>
+<td>7.3 set</td>
+</tr>
+<tr>
+<td>블록 <code>c</code> / <code>I</code> / <code>A</code></td>
+<td>문자</td>
+<td>블록 맨 위 칸</td>
+<td>빈 칸</td>
+<td>7.15 블록 바꾸기 / 넣기</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>미리보기</strong>: 블록 편집 중에는 입력하는 동안 선택된 나머지 칸에 적용 결과를 미리보기 색(9.2)으로 보여준다. 결과가 없는 칸(짧은 행 등)은 원래대로 둔다.</li>
+<li>확정: <code>Enter</code>, 또는 입력창 밖을 클릭(포커스를 잃음). 취소: <code>Esc</code>(메시지 <code>편집 취소</code>).</li>
+<li>블록 맨 위 행이 화면 밖이면 커서 행에 입력창을 띄운다.</li>
+<li>한글 입력(IME)이 되어야 한다. 조합 중의 <code>Enter</code>는 확정으로 처리하지 않는다.</li>
+<li>편집 중에는 표의 키 동작(이동·명령)이 모두 멈추고 입력창만 키를 받는다.</li>
+</ul>
+<h3 id="s9-12">9.12 셀 단위와 문자 단위 <span class="must">반드시</span></h3>
+<ul>
+<li>커서 이동에는 두 단위가 있다. <code>Tab</code>으로 바꾸고, 상태줄 모드 옆에 <code>셀</code> / <code>문자</code>를 표시한다. 마지막 단위는 개인 설정(<code>.regforge/ui.yaml</code>)에 저장한다.</li>
+<li>단위를 바꾸면 블록 선택은 해제되고 글자 위치는 0이 된다.</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>셀 단위 (기본)</th>
+<th>문자 단위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>h</code> <code>l</code></td>
+<td>한 칸씩</td>
+<td>한 글자씩. 칸 끝에서 옆 칸의 처음/끝으로 넘어감</td>
+</tr>
+<tr>
+<td><code>0</code> <code>$</code></td>
+<td>첫 열 / 마지막 열</td>
+<td>칸의 첫 글자 / 마지막 글자</td>
+</tr>
+<tr>
+<td><code>w</code> <code>b</code></td>
+<td>—</td>
+<td>다음 / 이전 칸의 첫 글자</td>
+</tr>
+<tr>
+<td>커서 표시</td>
+<td>칸 전체 반전</td>
+<td>한 글자만 반전</td>
+</tr>
+<tr>
+<td><code>Ctrl-v</code> / <code>v</code></td>
+<td>칸 블록 (행 × 열)</td>
+<td>글자 블록 (행 × 글자 범위, 한 열 안)</td>
+</tr>
+<tr>
+<td><code>x</code></td>
+<td>현재 칸 비우기 (7.12)</td>
+<td>커서 글자 지우기 (7.15)</td>
+</tr>
+<tr>
+<td>블록 후 <code>d</code>·<code>x</code></td>
+<td>칸 비우기 (7.12)</td>
+<td>글자 지우기 (7.15)</td>
+</tr>
+<tr>
+<td>블록 후 <code>c</code> <code>I</code> <code>A</code> <code>y</code></td>
+<td>7.3 / 7.13 / 7.14</td>
+<td>7.15</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>문자 단위의 글자 위치 규칙:<ul>
+<li>커서는 "원하는 글자 위치"를 기억한다. <code>j</code>/<code>k</code>로 짧은 행에 가면 표시는 그 행의 마지막 글자에 맞추고, 다시 긴 행으로 가면 원래 위치로 돌아간다(vim과 같음).</li>
+<li><strong>글자 블록의 범위는 행 길이와 무관한 고정 직사각형</strong>이다. <code>l</code>로 넓힐 때 상한은 선택된 행들 중 가장 긴 값의 길이다. 짧은 행에 걸쳐도 범위가 줄지 않는다.</li>
+<li>블록 중에는 <code>h</code> <code>l</code>이 다른 열로 넘어가지 않는다.</li>
+<li>칸 폭보다 뒤에 있는 글자에 커서가 가면, 그 칸만 왼쪽을 <code>…</code>로 줄이고 커서 글자가 보이도록 밀어서 보여준다.</li>
+<li>값이 비어 있거나 범위가 값 끝을 넘으면 빈칸에 커서·블록을 그린다.</li>
+</ul>
+</li>
+<li>행 선택(<code>V</code>)은 두 단위에서 같다(행 단위).</li>
+</ul>
+<h3 id="s9-13">9.13 찾기 강조</h3>
+<ul>
+<li>찾을 말이 있으면 화면에 보이는 칸 중 일치하는 칸을 찾기 색(9.2)으로 칠한다. 커서 칸·블록 칸 색이 우선한다.</li>
+<li>뷰 막대에 <code>/찾을말</code>을 같은 색으로 표시한다. <code>:noh</code>로 강조를 끈다(찾을 말은 지워짐).</li>
+</ul>
+</section><section class="sec"><h2 id="s10">10. 검사 (core/validate.py)</h2>
+<h3 id="s10-1">10.1 동작</h3>
+<ul>
+<li>로드 직후, 그리고 연산마다 전체 검사를 다시 돈다. 2만 행 기준 50ms 이내(14장). 느리면 바뀐 맵만 다시 검사한다.</li>
+<li>결과: <code>issues: dict[객체 id, list[Issue]]</code>, <code>Issue(id, level, message, map, obj_path)</code>.</li>
+<li>검사는 <strong>맵 정의 단위</strong>로 한다(같은 정의를 쓰는 인스턴스마다 반복하지 않는다). 주소 공간 겹침만 인스턴스 배치 기준으로 검사한다.</li>
+</ul>
+<h3 id="s10-2">10.2 규칙 목록</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>수준</th>
+<th>대상</th>
+<th>조건</th>
+<th>메시지</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E-REG-DUP-ADDR</td>
+<td>오류</td>
+<td>레지스터</td>
+<td>같은 맵에서 두 레지스터의 오프셋이 같음(또는 4바이트 범위가 겹침)</td>
+<td><code>주소 중복 INT_EN</code></td>
+</tr>
+<tr>
+<td>E-REG-OUT</td>
+<td>오류</td>
+<td>레지스터</td>
+<td><code>offset + 4 &gt; map.size</code></td>
+<td><code>맵 크기 초과</code></td>
+</tr>
+<tr>
+<td>W-REG-ALIGN</td>
+<td>경고</td>
+<td>레지스터</td>
+<td><code>offset % 4 != 0</code></td>
+<td><code>4바이트 정렬 아님</code></td>
+</tr>
+<tr>
+<td>W-REG-NOFIELD</td>
+<td>경고</td>
+<td>레지스터</td>
+<td>필드가 없음</td>
+<td><code>필드 없음</code></td>
+</tr>
+<tr>
+<td>E-FLD-RANGE</td>
+<td>오류</td>
+<td>필드</td>
+<td><code>msb&gt;31</code> 또는 <code>lsb&lt;0</code> 또는 <code>msb&lt;lsb</code></td>
+<td><code>비트 범위 오류</code></td>
+</tr>
+<tr>
+<td>E-FLD-OVERLAP</td>
+<td>오류</td>
+<td>필드</td>
+<td>같은 레지스터의 다른 필드와 비트가 겹침. lsb 오름차순으로 볼 때 <strong>뒤에 오는 필드에 한 번만</strong> 표시</td>
+<td><code>겹침 SCL_HI</code></td>
+</tr>
+<tr>
+<td>E-DUP-NAME</td>
+<td>오류</td>
+<td>전부</td>
+<td>파일에서 같은 부모 아래 같은 이름(키)이 두 번 적힘. 목록으로 적는 <code>reserved</code>는 제외</td>
+<td><code>이름 중복 CTRL (120줄)</code> (로드 거부)</td>
+</tr>
+<tr>
+<td>E-RESET-WIDTH</td>
+<td>오류</td>
+<td>필드</td>
+<td><code>reset &gt;= 2^W</code></td>
+<td><code>리셋값 폭 초과</code></td>
+</tr>
+<tr>
+<td>E-SW-TYPE</td>
+<td>오류</td>
+<td>필드</td>
+<td>SW가 5.3의 25개 값이 아님</td>
+<td><code>접근 타입 오류</code></td>
+</tr>
+<tr>
+<td>E-VALUE-FORMAT</td>
+<td>오류</td>
+<td>필드</td>
+<td>VOL·RTZ·IN·LOAD·OUT·CLK·MUX·OVR_EN·OVR_VAL 값이 레지스터 맵 포맷의 문법에 맞지 않음</td>
+<td><code>형식 오류 MUX</code></td>
+</tr>
+<tr>
+<td>E-LOAD-MISSING</td>
+<td>오류</td>
+<td>필드</td>
+<td>SW가 쓰기 가능한 값인데 IN만 있고 LOAD가 없음</td>
+<td><code>LOAD 없음 · SW 쓰기가 저장되지 않음</code></td>
+</tr>
+<tr>
+<td>E-REF-NOFIELD</td>
+<td>오류</td>
+<td>필드</td>
+<td><code>field:</code>가 가리키는 필드가 같은 맵에 없음</td>
+<td><code>없는 필드 lock.key</code></td>
+</tr>
+<tr>
+<td>E-SLICE-WIDTH</td>
+<td>오류</td>
+<td>필드</td>
+<td>이름의 비트 구간 폭과 BITS 폭이 다름</td>
+<td><code>구간과 비트 폭 다름</code></td>
+</tr>
+<tr>
+<td>E-SLICE-GAP</td>
+<td>오류</td>
+<td>필드</td>
+<td>나눠 적은 필드의 구간에 빈틈이 있거나 겹침</td>
+<td><code>구간 빈틈 key[63:32]</code></td>
+</tr>
+<tr>
+<td>E-GROUP-DIFF</td>
+<td>오류</td>
+<td>필드</td>
+<td>한 묶음(4.6)에서 같아야 하는 열의 값이 다르거나 일부에만 있음</td>
+<td><code>묶음 값 다름 CLK</code></td>
+</tr>
+<tr>
+<td>E-ARR-NOMUX</td>
+<td>오류</td>
+<td>필드</td>
+<td>배열 번호를 맡을 MUX 선택 신호가 없거나 모자람</td>
+<td><code>선택 신호 부족</code></td>
+</tr>
+<tr>
+<td>E-MUX-ZERO</td>
+<td>오류</td>
+<td>필드</td>
+<td>선택되는 번호가 모두 0인 필드가 없음. mux 출력의 리셋 값을 정할 수 없다</td>
+<td><code>선택 번호 0 필드 없음</code></td>
+</tr>
+<tr>
+<td>E-MUX-GAP</td>
+<td>오류</td>
+<td>필드</td>
+<td>출력 포트의 폭이 되는 비트가 어떤 배열 번호에서 빠짐. 선택 신호가 고르는 번호가 비는 것은 오류가 아니다</td>
+<td><code>출력 비트 빠짐 test[3][4]</code></td>
+</tr>
+<tr>
+<td>E-OVR-PAIR</td>
+<td>오류</td>
+<td>필드</td>
+<td>OVR_EN과 OVR_VAL 중 하나만 있음</td>
+<td><code>OVR_EN·OVR_VAL은 함께 적음</code></td>
+</tr>
+<tr>
+<td>E-OVR-WIDTH</td>
+<td>오류</td>
+<td>필드</td>
+<td>OVR_EN이 1비트가 아니거나, OVR_VAL의 폭이 출력 포트의 폭과 다름</td>
+<td><code>OVR_VAL 폭 다름 · 5비트 필요</code></td>
+</tr>
+<tr>
+<td>E-INST-NOMAP</td>
+<td>오류</td>
+<td>인스턴스</td>
+<td>참조 맵 없음(최상위 이름을 가리킨 경우 포함)</td>
+<td><code>없는 맵</code></td>
+</tr>
+<tr>
+<td>E-INST-OVERLAP</td>
+<td>오류</td>
+<td>인스턴스</td>
+<td>최상위 안 다른 인스턴스와 주소 범위 겹침</td>
+<td><code>주소 겹침 uart1</code></td>
+</tr>
+<tr>
+<td>E-INST-OUT</td>
+<td>오류</td>
+<td>인스턴스</td>
+<td>범위가 주소 공간을 넘음: <code>base + offset + 범위 &gt; 2^addr_width</code></td>
+<td><code>주소 공간 초과</code></td>
+</tr>
+<tr>
+<td>E-ARR-STRIDE</td>
+<td>오류</td>
+<td>배열</td>
+<td><code>stride &lt; 대상 맵 size</code></td>
+<td><code>STRIDE &lt; 맵 크기</code></td>
+</tr>
+<tr>
+<td>W-ALIGN-SIZE</td>
+<td>경고</td>
+<td>인스턴스</td>
+<td>offset이 대상 맵 크기로 정렬되지 않음</td>
+<td><code>크기 정렬 아님</code></td>
+</tr>
+<tr>
+<td>W-MAP-POW2</td>
+<td>경고</td>
+<td>맵</td>
+<td>size가 2의 거듭제곱 아님</td>
+<td><code>크기가 2의 거듭제곱 아님</code></td>
+</tr>
+<tr>
+<td>W-MAP-UNUSED</td>
+<td>경고</td>
+<td>맵</td>
+<td>최상위 <code>instances</code>에서 참조되지 않음</td>
+<td><code>사용되지 않는 맵</code></td>
+</tr>
+<tr>
+<td>E-NAME-FORMAT</td>
+<td>오류</td>
+<td>전부</td>
+<td>이름이 식별자 규칙 위반. 필드가 아닌 이름에 대괄호가 있는 경우 포함(4.6)</td>
+<td><code>이름 형식 오류</code></td>
+</tr>
+<tr>
+<td>W-ATTR-UNKNOWN</td>
+<td>경고</td>
+<td>전부</td>
+<td>선언되지 않은 attrs 키</td>
+<td><code>알 수 없는 속성 FOO</code></td>
+</tr>
+<tr>
+<td>E-ATTR-CHOICE</td>
+<td>오류</td>
+<td>전부</td>
+<td>enum 속성 값이 choices 밖</td>
+<td><code>허용 값 아님</code></td>
+</tr>
+<tr>
+<td>E-MAP-INST</td>
+<td>오류</td>
+<td>맵</td>
+<td>맵 안에 <code>instances</code> 키가 있음</td>
+<td><code>맵 안에는 인스턴스를 둘 수 없음</code> (로드 거부)</td>
+</tr>
+<tr>
+<td>E-TOP-REG</td>
+<td>오류</td>
+<td>최상위</td>
+<td>파일 맨 위(맵 밖)에 <code>registers</code> 키가 있음</td>
+<td><code>최상위에는 레지스터를 둘 수 없음</code> (로드 거부)</td>
+</tr>
+<tr>
+<td>E-TOP-DUP</td>
+<td>오류</td>
+<td>최상위</td>
+<td>IP 이름과 같은 이름의 맵이 있음</td>
+<td><code>IP와 맵 이름 중복</code> (로드 거부)</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>묶음 규칙(E-SLICE-GAP, E-GROUP-DIFF, E-MUX-ZERO, E-MUX-GAP)은 문제 하나를 묶음의 <strong>첫 필드 한 곳에만</strong> 표시한다.</li>
+<li>모든 규칙은 공용 설정의 <code>checks:</code>로 <code>off</code> / <code>warning</code> / <code>error</code> 조정 가능(6.2). 단 "로드 거부" 규칙(E-DUP-NAME, E-MAP-INST, E-TOP-REG, E-TOP-DUP)은 조정할 수 없다.</li>
+</ul>
+<h3 id="s10-3">10.3 CHK 열 표시</h3>
+<ul>
+<li>최상위 행: <code>E 4 · W 2</code>(전체 합계)</li>
+<li>자기 문제가 있으면 첫 문제: <code>E 주소 중복 INT_EN</code></li>
+<li>레지스터 행에 자기 문제는 없고 필드 문제가 있으면: <code>E 필드 2</code></li>
+<li>인스턴스·배열 행에 자기 문제는 없고 그 맵 내부에 문제가 있으면: <code>! 내부 3</code></li>
+<li>색: <code>E</code>로 시작하면 오류색, 그 외 경고색.</li>
+</ul>
+<h3 id="s10-4">10.4 문제 이동</h3>
+<ul>
+<li><code>]e</code> / <code>[e</code>: 모든 접기를 무시한 전체 순회 순서에서 현재 위치 다음/이전 문제 행을 찾아, 그 행이 보이도록 조상들을 열고 커서를 옮긴다. 상태줄에 문제 메시지.</li>
+<li>같은 정의의 같은 문제가 여러 인스턴스에서 반복되면, 기본은 <strong>처음 나오는 인스턴스 한 곳만</strong> 멈춘다(설정 <code>jump_each_instance: false</code>).</li>
+<li><code>:problems</code>: 문제 목록 패널. <code>Enter</code>로 해당 위치 이동.</li>
+</ul>
+</section><section class="sec"><h2 id="s11">11. 가져오기·내보내기</h2>
+<h3 id="s11-1">11.1 엑셀/CSV 가져오기 <code>regforge import</code></h3>
+<p><strong>레지스터 맵 포맷 시트</strong>(5.6)는 매핑 파일 없이 바로 가져온다.</p>
+<ul>
+<li>첫 행의 라벨로 열을 찾는다. 열 순서는 자유다. <code>Identifier</code>와 <code>Type</code>이 없으면 거부한다. CSV는 UTF-8로 읽는다.</li>
+<li><code>addressmap</code> 행 하나는 같은 이름의 맵 하나와 인스턴스 하나가 된다. 행의 <code>Offset</code>이 인스턴스의 <code>offset</code>이다. <code>Offset</code>이 비어 있으면 맵만 만든다.</li>
+<li>시트에 없는 값: IP 이름은 <code>--ip</code>(없으면 출력 파일 이름), <code>base</code>는 <code>--base</code>(없으면 <code>0x0</code>)로 받는다. 맵의 <code>size</code>는 레지스터가 모두 들어가는 가장 작은 2의 거듭제곱으로 정한다.</li>
+<li>register 행의 <code>Reset Value</code>는 저장하지 않고, 필드에서 계산한 값과 비교해 다르면 오류로 알린다.</li>
+<li>addressmap·register 행의 <code>Access</code>는 저장하지 않고 경고한다(18.1).</li>
+<li>모르는 라벨은 같은 이름의 사용자 속성으로 보존한다.</li>
+<li>읽을 수 없는 셀이 있으면 <code>12행 Mux Selection: 형식 오류</code>처럼 모두 보여주고 파일을 만들지 않는다.</li>
+</ul>
+<p>형식이 다른 기존 엑셀은 <strong>열 매핑 파일</strong>(<code>--map</code>)로 가져온다.</p>
+<pre data-lang="yaml"><code># import_map.yaml
+sheet: &quot;Registers&quot;           # CSV면 생략
+header_row: 1
+row_kind:                    # 한 행이 레지스터인지 필드인지 판단
+  register_when: { column: &quot;Field&quot;, empty: true }
+columns:
+  &quot;Block&quot;:      map           # 맵 이름
+  &quot;Offset&quot;:     OFF
+  &quot;Register&quot;:   NAME@R
+  &quot;Field&quot;:      NAME@F
+  &quot;Bits&quot;:       BITS
+  &quot;Access&quot;:     SW
+  &quot;Reset&quot;:      RESET
+  &quot;Description&quot;: DESC
+  &quot;Volatile&quot;:   VOL
+  &quot;*&quot;:          keep          # 매핑 안 된 열은 같은 이름의 사용자 속성으로 보존
+ip: peri                     # 만들 IP 이름
+base: 0x4000_0000            # 엑셀에 없는 최상위 정보는 여기 적음
+instances:
+  uart0: { map: uart_map, offset: 0x0001_0000 }
+</code></pre>
+<ul>
+<li>가져오기 결과는 IP 파일 하나(<code>--out NAME.reg.yaml</code>)로 저장하고, 검사 결과를 요약 출력한다.</li>
+<li>같은 블록이 여러 번(인스턴스마다) 들어 있으면 내용을 비교해 같으면 하나의 맵 정의로 합치고 인스턴스로 만든다(선택 <code>--dedupe</code>). 다르면 경고와 함께 따로 만든다.</li>
+</ul>
+<h3 id="s11-2">11.2 시트·CSV 내보내기</h3>
+<ul>
+<li><strong>레지스터 맵 포맷 시트</strong>: <code>regforge export sheet FILE OUT.xlsx</code>(또는 <code>.csv</code>). 5.6의 열을 표의 순서대로 쓰고, 그 뒤에 사용자 속성을 붙인다. 인스턴스마다 <code>addressmap</code> 하나로 펼치며, 배열 요소의 이름은 <code>ch_0</code>, <code>ch_1</code>…이다. <code>Type</code>은 항상 적고, register 행의 <code>Reset Value</code>는 비워 둔다.</li>
+<li><code>:csv</code> / <code>regforge export csv</code>: 인스턴스를 모두 펼친 평탄한 표. 기본 열 <code>path,address,register,field,bits,type,sw,reset,desc</code> + 현재 뷰의 나머지 열(옵션).</li>
+<li><strong>사내 기존 도구용 CSV</strong>(<code>csv_legacy</code>): 위 가져오기 매핑을 거꾸로 적용해, 기존 도구가 먹던 열 이름·순서·숫자 형식 그대로 만든다. 이행 기간에 가장 중요한 출력이다.</li>
+</ul>
+<h3 id="s11-3">11.3 생성기 (gen)</h3>
+<ul>
+<li>모든 생성기는 Jinja2 템플릿 + 공통 평탄화 데이터로 만든다. 사용자는 템플릿만 바꿔 사내 형식에 맞춘다.</li>
+<li>공통 데이터: 맵별 레지스터 목록(오프셋 순), 필드(lsb 순), 계산 속성 포함, 인스턴스 펼친 절대 주소 목록.</li>
+<li>기본 제공:<ul>
+<li>
+<p><strong>C 헤더</strong> (맵 단위):</p>
+<pre data-lang="text"><code>#define UART_CTRL_OFFSET            0x000u
+#define UART_CTRL_RESET             0x00000C01u
+#define UART_CTRL_EN_Pos            0
+#define UART_CTRL_EN_Msk            (0x1u &lt;&lt; 0)
+</code></pre>
+<p>최상위 기준 베이스 주소 헤더도 생성: <code>#define UART0_BASE 0x40010000u</code>, 배열은 <code>#define TIMER_BASE(n) (0x40032000u + (n) * 0x1000u)</code>.</p>
+</li>
+<li><strong>SystemVerilog 레지스터 블록</strong>: 주소 디코드, 필드별 저장 회로, SW 타입별 동작, 입출력 포트. 사내 RTL 스타일에 맞게 템플릿 교체를 전제로 한다. 동작 규칙은 아래에 정한다.</li>
+<li><strong>UVM RAL</strong>: <code>uvm_reg_field::configure</code> 인자(폭, lsb, 접근, volatile, reset)를 속성에서 채운 클래스들과 <code>uvm_reg_block</code> 맵 구성. SW 값이 UVM 이름이므로 그대로 쓴다. backdoor 경로는 생성한 RTL의 신호 이름으로 자동으로 채운다.</li>
+<li><strong>HTML 문서</strong>(선택): 맵별 레지스터 표와 비트 그림.</li>
+</ul>
+</li>
+<li>출력 경로·대상은 설정의 <code>outputs:</code>에 따른다(6.2).</li>
+<li>TUI의 <code>:gen</code>은 커서 위치 맵의 C 헤더를 패널로 미리 보여주고, <code>:gen!</code>은 <code>outputs</code> 전체를 파일로 생성한다.</li>
+</ul>
+<h4>RTL 동작 규칙 <span class="must">반드시</span></h4>
+<ul>
+<li><strong>쓰기 충돌</strong>: 같은 클럭에 소프트웨어 쓰기와 하드웨어 입력(<code>IN</code>·<code>LOAD</code>)이 겹치면 하드웨어 입력을 저장한다. 읽기 부수효과와 겹칠 때도 같다.</li>
+<li><strong>포트</strong>: <code>IN</code>, <code>LOAD</code>, <code>OUT</code>에 적힌 것만 만든다. 이름은 6.2 <code>rtl</code>의 규칙을 따르고, <code>port: 이름</code>이면 그 이름을 기본 이름으로 쓴다. 나눠 적은 필드의 포트는 전체 폭으로 하나다.</li>
+<li><strong>클럭</strong>: <code>CLK</code>가 비어 있으면 버스 클럭이다. 다르면 <code>rtl.sync</code>의 동기화 회로를 넣는다.</li>
+<li><strong>배열 출력</strong>(<code>MUX</code>): 선택된 필드의 값을 F/F에 실어 내보낸다. 선택 값에 해당하는 필드가 없으면 이전 값을 유지한다. F/F의 클럭은 <code>CLK</code>, 리셋 값은 선택되는 번호가 모두 0인 필드의 <code>RESET</code>이다.</li>
+<li><strong>덮어쓰기</strong>(<code>OVR_EN</code>): 1이면 출력 포트에 <code>OVR_VAL</code>을 내보낸다. <code>MUX</code>와 함께 쓰면 F/F 뒤에서 바꾼다. 저장된 값과 소프트웨어가 읽는 값은 바뀌지 않는다.</li>
+</ul>
+</section><section class="sec"><h2 id="s12">12. 키와 명령</h2>
+<h3 id="s12-1">12.1 모드</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>모드</th>
+<th>상태줄 표시</th>
+<th>들어가기</th>
+<th>나가기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>일반</td>
+<td><code>NORMAL</code></td>
+<td>기본</td>
+<td>—</td>
+</tr>
+<tr>
+<td>행 선택</td>
+<td><code>VISUAL LINE</code></td>
+<td><code>V</code></td>
+<td><code>Esc</code>, <code>V</code></td>
+</tr>
+<tr>
+<td>블록 선택</td>
+<td><code>VISUAL BLOCK</code></td>
+<td><code>Ctrl-v</code> (터미널이 가로채면 <code>Ctrl-q</code>)</td>
+<td><code>Esc</code>, <code>Ctrl-v</code></td>
+</tr>
+<tr>
+<td>명령 입력</td>
+<td>명령줄 <code>:</code></td>
+<td><code>:</code></td>
+<td><code>Enter</code> 실행, <code>Esc</code> 취소</td>
+</tr>
+<tr>
+<td>찾기 입력</td>
+<td>명령줄 <code>/</code></td>
+<td><code>/</code></td>
+<td><code>Enter</code> 찾기, <code>Esc</code> 취소</td>
+</tr>
+<tr>
+<td>필터 입력</td>
+<td>명령줄 <code>필터</code></td>
+<td><code>\</code> 또는 <code>:filter</code></td>
+<td><code>Enter</code> 적용, <code>Esc</code> 취소</td>
+</tr>
+<tr>
+<td>그 자리 편집</td>
+<td><code>-- INSERT --</code></td>
+<td><code>i</code>, <code>a</code>, <code>c</code>, 블록 후 <code>c</code> <code>I</code> <code>A</code></td>
+<td><code>Enter</code>·바깥 클릭 확정, <code>Esc</code> 취소 (9.11)</td>
+</tr>
+<tr>
+<td>팝업</td>
+<td>—</td>
+<td><code>gc</code>, <code>?</code>, 출력 패널</td>
+<td><code>Esc</code>, <code>q</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>입력줄과 그 자리 편집창은 한글 입력(IME)이 되어야 한다(DESC 편집). Textual <code>Input</code> 위젯 사용.</li>
+<li>모드와 별개로 이동 <strong>단위</strong>(셀/문자, 9.12)가 있다.</li>
+<li>선택 모드에서 이동 키를 누르면 선택 범위가 늘어난다. 시작점은 선택을 시작한 행·열.</li>
+</ul>
+<h3 id="s12-2">12.2 일반 모드 키 <span class="must">반드시</span></h3>
+<p>숫자 접두 <code>N</code>은 반복 횟수(예 <code>5j</code>, <code>4&gt;</code>). <code>0</code>은 숫자 접두가 비어 있을 때 "첫 열"이다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>키</th>
+<th>동작</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>j</code> <code>k</code> / 화살표</td>
+<td>아래/위 행</td>
+</tr>
+<tr>
+<td><code>h</code> <code>l</code> / 화살표</td>
+<td>왼쪽/오른쪽 열 (문자 단위: 한 글자)</td>
+</tr>
+<tr>
+<td><code>0</code> / <code>Home</code>, <code>$</code> / <code>End</code></td>
+<td>첫 열 / 마지막 열 (문자 단위: 칸의 첫/마지막 글자)</td>
+</tr>
+<tr>
+<td><code>w</code> <code>b</code></td>
+<td>(문자 단위) 다음/이전 칸</td>
+</tr>
+<tr>
+<td><code>Tab</code></td>
+<td>셀 단위 ↔ 문자 단위 (9.12)</td>
+</tr>
+<tr>
+<td><code>gg</code>, <code>G</code>, <code>NG</code></td>
+<td>맨 위, 맨 아래, N번째 행</td>
+</tr>
+<tr>
+<td><code>Ctrl-d</code> <code>Ctrl-u</code> / <code>PgDn</code> <code>PgUp</code></td>
+<td>반 화면 아래/위</td>
+</tr>
+<tr>
+<td><code>Enter</code>, <code>za</code></td>
+<td>커서 행 접기/펼치기 토글 (필드 행은 무시)</td>
+</tr>
+<tr>
+<td><code>zo</code> / <code>zc</code></td>
+<td>펼치기 / 접기. 필드 행에서 <code>zc</code>는 부모 레지스터를 접고 커서를 그 레지스터로</td>
+</tr>
+<tr>
+<td><code>zM</code> / <code>zR</code></td>
+<td>모두 접기(최상위만 열림) / 모두 펼치기</td>
+</tr>
+<tr>
+<td><code>zh</code> / <code>zs</code></td>
+<td>현재 열 숨기기 / 숨긴 열 다시 보이기 (9.5)</td>
+</tr>
+<tr>
+<td><code>]v</code> <code>[v</code></td>
+<td>다음/이전 뷰</td>
+</tr>
+<tr>
+<td><code>]e</code> <code>[e</code></td>
+<td>다음/이전 문제</td>
+</tr>
+<tr>
+<td><code>gc</code></td>
+<td>열 설정 팝업</td>
+</tr>
+<tr>
+<td><code>K</code></td>
+<td>속성 패널 켜기/끄기</td>
+</tr>
+<tr>
+<td><code>i</code></td>
+<td>그 자리 편집 (현재 값이 채워진 상태, 9.11). 문자 단위: 커서 글자 앞에서</td>
+</tr>
+<tr>
+<td><code>a</code></td>
+<td>(문자 단위) 커서 글자 뒤에서 그 자리 편집</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>현재 칸 바꾸기 (빈 입력으로 시작)</td>
+</tr>
+<tr>
+<td><code>x</code></td>
+<td>셀 단위: 현재 칸 비우기 (7.12). 문자 단위: 커서 글자 지우기, <code>Nx</code>는 N글자 (7.15)</td>
+</tr>
+<tr>
+<td><code>r</code> + 글자</td>
+<td>(문자 단위) 커서 글자 바꾸기</td>
+</tr>
+<tr>
+<td><code>v</code>, <code>Ctrl-v</code>, <code>Ctrl-q</code></td>
+<td>블록 선택 (셀 단위: 칸 블록, 문자 단위: 글자 블록)</td>
+</tr>
+<tr>
+<td><code>o</code></td>
+<td>아래에 레지스터/필드 추가 (7.6)</td>
+</tr>
+<tr>
+<td><code>dd</code></td>
+<td>현재 행 삭제</td>
+</tr>
+<tr>
+<td><code>yy</code> / <code>p</code></td>
+<td>현재 행 복사 / 붙여넣기. <code>p</code>는 마지막에 복사한 것의 종류(행·칸 블록·글자 블록)에 따라 7.7 / 7.14 / 7.15</td>
+</tr>
+<tr>
+<td><code>&gt;</code> <code>&lt;</code></td>
+<td>현재 행 밀기/당기기 (N 단위)</td>
+</tr>
+<tr>
+<td><code>u</code> / <code>Ctrl-r</code></td>
+<td>실행 취소 / 다시 실행</td>
+</tr>
+<tr>
+<td><code>.</code></td>
+<td>마지막 변경 반복</td>
+</tr>
+<tr>
+<td><code>:</code></td>
+<td>명령</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>찾기 (7.17)</td>
+</tr>
+<tr>
+<td><code>n</code> / <code>N</code></td>
+<td>다음/이전 일치</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td>현재 칸 값과 정확히 같은 칸 찾기</td>
+</tr>
+<tr>
+<td><code>\</code></td>
+<td>필터 (12.5)</td>
+</tr>
+<tr>
+<td><code>?</code></td>
+<td>도움말</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>대기 중인 키·숫자·메시지 지우기</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="s12-3">12.3 선택 모드 키</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>키</th>
+<th>행 선택 <code>V</code></th>
+<th>칸 블록 (셀 단위 <code>Ctrl-v</code>)</th>
+<th>글자 블록 (문자 단위 <code>Ctrl-v</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이동 키</td>
+<td>행 범위 확장</td>
+<td>행·열 범위 확장</td>
+<td><code>j</code> <code>k</code> 행, <code>h</code> <code>l</code> 글자 범위 (한 열 안)</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>현재 열 값 바꾸기 (7.3)</td>
+<td>선택 칸 값 바꾸기 (7.3)</td>
+<td>글자 범위 바꾸기 (7.15)</td>
+</tr>
+<tr>
+<td><code>d</code> / <code>x</code></td>
+<td>행 삭제 (7.4)</td>
+<td>칸 비우기 (7.12)</td>
+<td>글자 지우기 (7.15)</td>
+</tr>
+<tr>
+<td><code>I</code> / <code>A</code></td>
+<td>현재 열 앞/뒤에 붙이기 (7.13)</td>
+<td>선택 칸 앞/뒤에 붙이기 (7.13)</td>
+<td>블록 앞/뒤에 넣기 (7.15)</td>
+</tr>
+<tr>
+<td><code>y</code></td>
+<td>행 복사 (7.7)</td>
+<td>칸 블록 복사 (7.14)</td>
+<td>글자 블록 복사 (7.15)</td>
+</tr>
+<tr>
+<td><code>&gt;</code> <code>&lt;</code></td>
+<td>행 밀기/당기기 (7.5)</td>
+<td>행 밀기/당기기 (7.5)</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>:</code></td>
+<td>선택 범위 대상 명령 (예 <code>:set SW=RW</code>, <code>:shift +0x40</code>, <code>:seq 0x100 4</code>, <code>:s/A/B/</code>)</td>
+<td>같음 (<code>:s</code>는 선택 열만)</td>
+<td>같음</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>선택 해제</td>
+<td>선택 해제</td>
+<td>선택 해제</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>상태줄 선택 정보 예: <code>3행 × 1열 · c 입력 · d 비우기 · I 앞에 · A 뒤에 · y 복사</code>, 글자 블록이면 <code>3행 × 5글자 · x·d 지우기 · c 바꾸기 · I 앞에 · A 뒤에 · y 복사</code>.</li>
+</ul>
+<h3 id="s12-4">12.4 명령 (<code>:</code>)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>명령</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>:w</code></td>
+<td>IP 파일 저장</td>
+</tr>
+<tr>
+<td><code>:w!</code></td>
+<td>외부 변경 무시하고 저장</td>
+</tr>
+<tr>
+<td><code>:e!</code></td>
+<td>저장하지 않은 변경 버리고 다시 읽기</td>
+</tr>
+<tr>
+<td><code>:q</code> / <code>:q!</code> / <code>:wq</code></td>
+<td>종료 / 버리고 종료 / 저장 후 종료. 저장 안 된 변경이 있으면 <code>:q</code>는 거부</td>
+</tr>
+<tr>
+<td><code>:N</code></td>
+<td>N번째 행으로</td>
+</tr>
+<tr>
+<td><code>:set COL=VALUE</code></td>
+<td>선택(없으면 현재 행)에 값 설정</td>
+</tr>
+<tr>
+<td><code>:shift ±AMOUNT [--ripple=push\|absorb]</code></td>
+<td>주소/비트 이동</td>
+</tr>
+<tr>
+<td><code>:seq START [STEP]</code></td>
+<td>오프셋 순번 할당</td>
+</tr>
+<tr>
+<td><code>:inst MAP NAME [@auto\|@ADDR] [dim=N stride=X]</code></td>
+<td>인스턴스 추가</td>
+</tr>
+<tr>
+<td><code>:newmap NAME SIZE</code></td>
+<td>같은 IP 파일 안에 빈 맵 정의 만들기</td>
+</tr>
+<tr>
+<td><code>:view NAME</code></td>
+<td>뷰 전환</td>
+</tr>
+<tr>
+<td><code>:check</code></td>
+<td>검사 다시 실행 후 요약</td>
+</tr>
+<tr>
+<td><code>:problems</code></td>
+<td>문제 목록 패널</td>
+</tr>
+<tr>
+<td><code>:diff</code></td>
+<td>저장 이후 변경 보기</td>
+</tr>
+<tr>
+<td><code>:gen</code> / <code>:gen!</code></td>
+<td>현재 맵 C 헤더 미리보기 / 전체 생성</td>
+</tr>
+<tr>
+<td><code>:csv</code></td>
+<td>CSV 미리보기</td>
+</tr>
+<tr>
+<td><code>:s/찾을말/바꿀말/[gin] [열,열]</code></td>
+<td>선택 범위 찾아 바꾸기 (7.16, 12.6)</td>
+</tr>
+<tr>
+<td><code>:%s/찾을말/바꿀말/[gin] [열,열]</code></td>
+<td>전체 찾아 바꾸기 (접힌 행 포함)</td>
+</tr>
+<tr>
+<td><code>:filter 조건</code> / <code>:f 조건</code></td>
+<td>필터 적용 (빈 조건이면 해제)</td>
+</tr>
+<tr>
+<td><code>:noh</code></td>
+<td>찾기 강조 끄기</td>
+</tr>
+<tr>
+<td><code>:nofilter</code></td>
+<td>필터 해제</td>
+</tr>
+<tr>
+<td><code>:help</code></td>
+<td>도움말</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>명령 이름은 앞부분만 쳐도 되면 좋다(선택). <code>Tab</code> 자동완성: 명령 이름, 맵 이름, 열 이름(선택).</li>
+<li>잘못된 명령: <code>모르는 명령: foo · :help</code>.</li>
+</ul>
+<h3 id="s12-5">12.5 필터 문법 (<code>\</code>)</h3>
+<ul>
+<li>공백으로 나눈 조건을 모두 만족(AND).</li>
+<li><code>텍스트</code>: 레지스터 또는 필드 이름에 포함(대소문자 무시).</li>
+<li><code>acc:W1C</code> 또는 <code>acc:RW,RO</code>: 필드 SW가 목록 중 하나.</li>
+<li><code>COL:값</code>: 해당 열 값이 정확히 같음(예 <code>TYPE:status</code>, <code>RTZ:true</code>). <code>COL~텍스트</code>: 포함.</li>
+<li><code>COL!=값</code>: 같지 않음. <code>has:COL</code>: 값이 비어 있지 않음. <code>empty:COL</code>: 비어 있음.</li>
+<li><code>in:uart*</code>: 인스턴스 경로 와일드카드.</li>
+<li><code>err:</code>: 문제가 있는 행만. <code>chg:</code>: 저장 이후 바뀐 행만.</li>
+<li>입력: <code>\</code> 키 또는 <code>:filter 조건</code>. (<code>/</code>는 찾기다, 12.6)</li>
+<li>빈 입력으로 <code>Enter</code>하면 필터 해제. 필터가 걸린 동안 뷰 막대에 <code>필터 acc:W1C</code> 표시, 상태줄에 결과 행 수.</li>
+</ul>
+<h3 id="s12-6">12.6 찾기·찾아 바꾸기 문법</h3>
+<ul>
+<li>찾기: <code>/찾을말</code> + <code>Enter</code>. <code>n</code> 다음, <code>N</code> 이전, <code>*</code> 현재 칸 값으로 찾기(값 전체가 같은 칸). <code>:noh</code> 강조 끄기. 빈 입력으로 <code>Enter</code>하면 찾기 해제.</li>
+<li>찾을 말은 <strong>정규식</strong>이다. 정규식으로 해석할 수 없으면 글자 그대로 찾는다.</li>
+<li>대소문자: 찾을 말에 대문자가 하나도 없으면 대소문자를 무시하고, 있으면 구분한다(smartcase). 치환의 <code>i</code> 플래그는 항상 무시.</li>
+<li>치환: <code>:[%]s&lt;구분자&gt;찾을말&lt;구분자&gt;바꿀말[&lt;구분자&gt;플래그][ 열목록]</code><ul>
+<li>구분자는 글자·숫자·공백이 아닌 아무 글자(<code>/</code>, <code>#</code>, <code>|</code> 등). 예: <code>:%s#CH0_#CH1_#g NAME</code>.</li>
+<li>플래그: <code>g</code> 칸 안의 모든 일치(없으면 칸마다 첫 일치만), <code>i</code> 대소문자 무시, <code>n</code> 개수만 세기.</li>
+<li>열 목록: 쉼표로 구분한 열 키(<code>NAME,DESC</code>). 대소문자 무시. 없는 열 이름만 있으면 오류 <code>없는 열: …</code>.</li>
+<li>바꿀말에서 <code>$1</code>, <code>$2</code>…는 정규식 묶음을 뜻한다.</li>
+<li>선택 모드에서 <code>:</code>를 누르면 앞에 <code>'&lt;,'&gt;</code>가 붙어도 되고 무시한다.</li>
+</ul>
+</li>
+<li>범위·적용 규칙은 7.16, 찾기 이동 규칙은 7.17.</li>
+</ul>
+<h3 id="s12-7">12.7 키 입력 해석 (tui/keyinput.py) <span class="must">반드시</span></h3>
+<ul>
+<li><strong>한글 자판 상태</strong>: 한글 입력 상태에서는 <code>j</code>를 눌러도 <code>ㅓ</code>가 들어온다. 표 조작 키(일반·선택 모드)는 아래 두벌식 대응표로 영문 키로 바꿔 해석한다. 입력창(명령줄·그 자리 편집) 안에서는 바꾸지 않는다.</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>한글</th>
+<th>ㅂ</th>
+<th>ㅈ</th>
+<th>ㄷ</th>
+<th>ㄱ</th>
+<th>ㅅ</th>
+<th>ㅛ</th>
+<th>ㅕ</th>
+<th>ㅑ</th>
+<th>ㅐ</th>
+<th>ㅔ</th>
+<th>ㅁ</th>
+<th>ㄴ</th>
+<th>ㅇ</th>
+<th>ㄹ</th>
+<th>ㅎ</th>
+<th>ㅗ</th>
+<th>ㅓ</th>
+<th>ㅏ</th>
+<th>ㅣ</th>
+<th>ㅋ</th>
+<th>ㅌ</th>
+<th>ㅊ</th>
+<th>ㅍ</th>
+<th>ㅠ</th>
+<th>ㅜ</th>
+<th>ㅡ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>영문</td>
+<td>q</td>
+<td>w</td>
+<td>e</td>
+<td>r</td>
+<td>t</td>
+<td>y</td>
+<td>u</td>
+<td>i</td>
+<td>o</td>
+<td>p</td>
+<td>a</td>
+<td>s</td>
+<td>d</td>
+<td>f</td>
+<td>g</td>
+<td>h</td>
+<td>j</td>
+<td>k</td>
+<td>l</td>
+<td>z</td>
+<td>x</td>
+<td>c</td>
+<td>v</td>
+<td>b</td>
+<td>n</td>
+<td>m</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Shift 조합: <code>ㅃ ㅉ ㄸ ㄲ ㅆ</code> → <code>Q W E R T</code>, <code>ㅒ ㅖ</code> → <code>O P</code>. 그 밖의 Shift 글자는 Shift 상태에 맞춰 대문자로.</li>
+<li>단말이 실제 자판 위치(키 코드)를 주는 환경이면 그것을 우선 쓴다.</li>
+<li><strong><code>Ctrl-v</code>를 단말이 가로채는 경우</strong>: 많은 단말(Windows Terminal 등)이 <code>Ctrl-v</code>를 붙여넣기로 쓴다. 다음을 모두 지원한다.<ul>
+<li><code>v</code>와 <code>Ctrl-q</code>도 블록 선택으로 쓴다(12.2).</li>
+<li>입력창이 아닌 곳에서 붙여넣기 이벤트(Textual <code>Paste</code>)가 오면 블록 선택 시작/해제로 처리한다. 단 직전 300ms 안에 <code>Ctrl-v</code> 키를 이미 처리했으면 무시한다(두 번 처리 방지).</li>
+</ul>
+</li>
+<li>화면 하단에 터치용 키 버튼을 두는 환경(파일럿 등)에서는 버튼을 눌러도 편집창 포커스를 빼앗지 않아야 한다.</li>
+</ul>
+</section><section class="sec"><h2 id="s13">13. 구현 단계와 검수 기준</h2>
+<p>각 단계 끝에 아래 검수 기준을 자동 테스트로 만든다.</p>
+<h3 id="m1">M1. 핵심 모델과 YAML</h3>
+<ul>
+<li>4장 모델, 6장 파일 읽기/쓰기, 6.5 숫자 파싱, 5장 속성 레지스트리.</li>
+<li>검수:<ul>
+<li>부록 A의 샘플 프로젝트를 읽고 다시 저장하면 <strong>바이트 단위로 같다</strong>(결정적 출력).</li>
+<li>주석이 달린 YAML을 읽고 필드 하나의 리셋만 바꿔 저장하면, 그 줄 외의 주석과 순서가 유지된다.</li>
+<li>맵 안에 <code>instances</code>가 있으면 <code>E-MAP-INST</code>로 거부된다.</li>
+<li>같은 맵에 같은 레지스터 이름이 두 번 적힌 파일은 <code>E-DUP-NAME</code>으로 거부되고 줄 번호가 나온다. 이름이 <code>ON</code>인 필드는 따옴표 키로 저장되고 다시 읽으면 문자열 <code>ON</code>이다.</li>
+<li>파일 맨 위에 <code>registers</code>가 있으면 <code>E-TOP-REG</code>로, IP 이름과 같은 이름의 맵이 있으면 <code>E-TOP-DUP</code>로 거부된다. <code>ip</code> 또는 <code>base</code>가 없으면 거부된다.</li>
+<li>공용 설정 파일이 없어도 IP 파일이 열린다. 있으면 공용 설정의 <code>columns</code>·<code>views</code>·<code>checks</code>가 적용된다. IP 파일에 <code>settings</code> 키가 있으면 로드 오류다.</li>
+<li>필드 이름 <code>key[31:0]</code>은 따옴표 키로 저장되고 다시 읽으면 같다. 한 레지스터의 <code>reserved</code> 두 개가 목록으로 저장되고 순서가 유지된다.</li>
+<li><code>reset</code>이 없는 필드와 <code>reset: 0x0</code>인 필드가 저장 뒤에도 구분된다.</li>
+<li>레지스터 맵 포맷 문서의 "입력 예"가 모두 파싱된다.</li>
+<li>절대 주소 계산: <code>soc_top/dma_ch[3]#CFG</code> = <code>0x4000_0000(base) + 0x2_0040 + 3*0x40 + 0x000</code>. <code>base</code>를 바꾸면 모든 ADDR이 같은 만큼 바뀐다.</li>
+</ul>
+</li>
+</ul>
+<h3 id="m2">M2. 검사와 연산, 명령줄 도구</h3>
+<ul>
+<li>10장 전체 규칙, 8.1~8.4 행 목록(<code>core/tree.py</code>), 7.1~7.15 연산의 핵심 함수와 history, 15장 CLI <code>check</code>, <code>new</code>. 7.16·7.17은 M5에서, CLI <code>gen</code>·<code>import</code>·<code>export</code>는 M6에서 만든다.</li>
+<li>검수:<ul>
+<li>규칙마다 걸리는 예와 걸리지 않는 예를 각각 테스트.</li>
+<li>배열 필드: <code>test[3][4]</code>~<code>test[0][0]</code>에서 <code>test[3][4]</code>만 지우면, MUX가 <code>port: tx_sel[1:0]</code>일 때는 <code>E-MUX-GAP</code>, <code>port: tx_sel1[1:0], tx_sel0[2:0]</code>일 때는 오류 없음. <code>test[0][0]</code>을 지우면 두 번째 경우에 <code>E-MUX-ZERO</code>.</li>
+<li><code>set</code>: 필드 3개 + 레지스터 1개를 선택해 SW=RW → <code>적용 3 · 건너뜀 1</code>.</li>
+<li>같은 정의를 uart0, uart1에서 함께 선택해 set → 한 번만 바뀌고 메시지에 <code>uart_map → 2곳</code>(부록 A 기준).</li>
+<li>접힌 레지스터 삭제 → 필드까지 사라지고 메시지에 <code>(접힌 필드 N개 포함)</code>.</li>
+<li>최상위 행에서 <code>add</code>·<code>paste</code> → 거부되고 데이터가 바뀌지 않는다.</li>
+<li>모든 연산 후 <code>u</code> → 연산 전과 YAML 출력이 같다. <code>Ctrl-r</code> → 연산 후와 같다.</li>
+<li><code>regforge check</code>가 오류 있으면 종료 코드 1, 없으면 0.</li>
+</ul>
+</li>
+</ul>
+<h3 id="m3">M3. TUI 기본 화면</h3>
+<ul>
+<li>9.1~9.3 화면, 8장 행 목록, 접기, 이동, 커서, 상태줄, <code>i</code> 편집, <code>:w</code>, <code>u</code>, 15장 CLI <code>open</code>, <code>sample</code>, <code>bench</code>.</li>
+<li>검수:<ul>
+<li>2만 행 샘플(부록 B 생성기)에서 시작 1.5초 이내, <code>j</code> 반복 시 끊김 없음(14장).</li>
+<li>Textual <code>run_test()</code>로 키 시퀀스를 넣어 화면 스냅샷 비교: 초기 화면, <code>zR</code> 후, <code>i</code>로 NAME 편집 후.</li>
+<li>한글 DESC가 들어간 행에서 열 정렬이 깨지지 않는다.</li>
+</ul>
+</li>
+</ul>
+<h3 id="m4">M4. 선택과 일괄 편집</h3>
+<ul>
+<li>12.3 선택 모드, <code>c</code>/<code>d</code>/<code>&gt;</code>/<code>&lt;</code>/<code>y</code>/<code>p</code>/<code>.</code>, <code>:set</code>, <code>:shift</code>, <code>:seq</code>, <code>:inst</code>.</li>
+<li>9.11 그 자리 편집, 9.12 셀/문자 단위, 7.12~7.15, 12.7 키 해석.</li>
+<li>검수:<ul>
+<li>7장 메시지 형식 그대로 나오는지, 블록 선택에서 해당 없는 칸 건너뜀 수가 맞는지 스냅샷·단위 테스트.</li>
+<li>셀 블록: uart0 INT_STAT 필드 3행의 DESC를 블록 <code>d</code> → 3칸이 비고 <code>u</code> 한 번에 복구. NAME 3칸에 <code>I</code> <code>X_</code> → 모두 <code>X_</code> 접두.</li>
+<li>셀 블록 복사: INT_STAT 필드 3행의 SW를 <code>y</code>, INT_EN 첫 필드 SW 칸에서 <code>p</code> → INT_EN 필드 3개 SW가 <code>W1C</code>.</li>
+<li>문자 블록: <code>TX_DONE</code>·<code>RX_AVAIL</code>·<code>OVR</code> 3행의 NAME에서 글자 2~6을 블록으로 잡으면(짧은 <code>OVR</code>이 있어도) 범위가 5글자로 유지되고, <code>d</code> 결과는 <code>TX</code>·<code>RXL</code>·<code>OV</code>.</li>
+<li>문자 단위 <code>x</code>·<code>r</code>·<code>a</code>: <code>BAUD_DIV</code>에서 글자 3에 <code>x</code> → <code>BAU_DIV</code>, <code>rQ</code> → <code>BAUQDIV</code>, 끝에서 <code>a</code> <code>_X</code> → <code>BAUD_DIV_X</code>.</li>
+<li>그 자리 편집: <code>i</code>로 연 입력창이 대상 칸 위치에 겹치고, 블록 <code>c</code> 중 나머지 칸에 미리보기가 보이며, 바깥 클릭 확정 시 원래 행에 적용된다.</li>
+<li>한글 자판 상태의 <code>ㅓ</code>가 <code>j</code>로, <code>Ctrl+ㅍ</code>이 블록 선택으로 동작한다. 붙여넣기 이벤트만 와도 블록 선택이 시작된다.</li>
+</ul>
+</li>
+</ul>
+<h3 id="m5">M5. 열 관리와 필터</h3>
+<ul>
+<li>9.4~9.7 뷰, 숨김, 빈 열 자동 접기, <code>gc</code> 팝업, <code>K</code> 패널, 12.5 필터, <code>]e</code>, 7.16·7.17·12.6 찾기·찾아 바꾸기, 9.13 찾기 강조.</li>
+<li>검수:<ul>
+<li>사용자 정의 열 30개를 추가한 프로젝트에서 <code>gc</code>로 켜고 끄기, 순서 바꾸기, 개인 뷰 저장 후 재시작해도 유지.</li>
+<li><code>⋮n</code> 표시 개수가 숨긴 열 수와 맞다.</li>
+<li>필터 <code>\acc:W1C</code> 결과 행 수가 핵심 함수 결과와 같다.</li>
+<li>찾기: 큰 샘플(부록 B)에서 접힌 <code>ddrc0</code> 안의 레지스터 이름을 <code>/</code>로 찾으면 그 행이 펼쳐져 커서가 간다. <code>n</code>/<code>N</code>이 순환한다.</li>
+<li>치환: <code>:%s/TX_DONE/TX_FIN/gn NAME</code> → <code>일치 2곳 · 2칸</code>, 같은 명령에서 <code>n</code>을 빼면 두 정의가 바뀌고 <code>u</code> 한 번에 복구. <code>:%s/RW/XX/g SW</code> → 값 검증으로 모두 건너뛰고 데이터 불변.</li>
+</ul>
+</li>
+</ul>
+<h3 id="m6">M6. 가져오기·생성기·마감</h3>
+<ul>
+<li>11장 전체, <code>:diff</code>, <code>:problems</code>, 외부 변경 감지, 백업, 도움말.</li>
+<li>선택: 리플 이동 미리보기(7.5), SystemRDL/IP-XACT 내보내기, HTML 문서, PyInstaller 배포.</li>
+<li>검수:<ul>
+<li>사용자가 준 실제 엑셀 하나를 매핑 파일로 가져와 다시 <code>csv_legacy</code>로 내보내면, 원래 CSV와 값이 같다(열 순서·형식 포함).</li>
+<li>레지스터 맵 포맷 시트를 매핑 파일 없이 가져온 뒤 <code>export sheet</code>로 내보내면, 원래 시트와 값이 같다(열 순서·빈 셀 표기와 register 행의 <code>Reset Value</code>·<code>Access</code>는 제외).</li>
+<li>RTL: 쓰기 충돌, 배열 출력의 이전 값 유지와 리셋 값, 덮어쓰기를 각각 시뮬레이션으로 확인한다.</li>
+<li>C 헤더 생성 결과를 C 컴파일러로 컴파일해 오류가 없다.</li>
+</ul>
+</li>
+</ul>
+</section><section class="sec"><h2 id="s14">14. 성능 기준 <span class="must">반드시</span></h2>
+<p>기준 데이터: 부록 B 생성기로 만든 레지스터 5,880개(인스턴스 펼침 기준. 맵 정의로는 2,901개), 필드 약 14,000개, 모두 펼치면 약 2만 행. 일반 노트북·서버 터미널.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>항목</th>
+<th>기준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>프로그램 시작 ~ 첫 화면</td>
+<td>1.5초 이내</td>
+</tr>
+<tr>
+<td>키 입력 → 화면 갱신 (이동)</td>
+<td>30ms 이내</td>
+</tr>
+<tr>
+<td><code>zR</code> 모두 펼치기</td>
+<td>200ms 이내</td>
+</tr>
+<tr>
+<td>연산 1회(검사·행 목록 재생성 포함)</td>
+<td>150ms 이내</td>
+</tr>
+<tr>
+<td>필터 적용</td>
+<td>100ms 이내</td>
+</tr>
+<tr>
+<td>전체 검사</td>
+<td>50ms 이내</td>
+</tr>
+<tr>
+<td>메모리</td>
+<td>300MB 이하</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>regforge bench</code> 명령으로 위 항목을 측정해 표로 출력한다(개발용).</li>
+<li>IP 파일 하나가 수만 줄이 될 수 있다. 주석 보존용 왕복 로드(ruamel)가 시작 기준을 넘으면, 빠른 로더로 먼저 화면을 띄우고 왕복 문서는 뒤에서 읽어 저장할 때 쓴다(권장).</li>
+</ul>
+</section><section class="sec"><h2 id="s15">15. 명령줄 도구 (cli.py)</h2>
+<p><code>FILE</code>은 IP 파일(<code>*.reg.yaml</code>)이다. 공용 설정은 6.1 규칙으로 찾거나 <code>--config PATH</code>로 지정한다.</p>
+<pre data-lang="text"><code>regforge FILE                  # IP 파일을 TUI로 열기 (= regforge open FILE)
+regforge check FILE... [--json]        # 검사만. 오류 있으면 종료 코드 1 (CI용). 여러 파일 가능
+regforge gen FILE [--only c_header]    # outputs 생성
+regforge import SRC --out NAME.reg.yaml [--ip NAME] [--base ADDR] [--map import_map.yaml] [--dedupe]
+                               # --map 이 없으면 레지스터 맵 포맷 시트로 읽는다
+regforge export sheet|csv|csv_legacy FILE OUT
+regforge new NAME.reg.yaml     # 빈 IP 파일 만들기 (ip, base, 빈 maps)
+regforge sample OUT.reg.yaml [--regs 5880]   # 부록 B 샘플 생성
+regforge bench FILE
+</code></pre>
+</section><section class="sec"><h2 id="s16">16. 오류 처리와 메시지</h2>
+<ul>
+<li>모든 사용자 메시지는 한글 한 줄, 70자 이내 권장. 형식은 <code>무엇 · 결과 · 다음 행동</code>.</li>
+<li>예외가 나도 프로그램이 죽지 않는다. 상태줄에 <code>내부 오류 · 로그: .regforge/log.txt</code>를 보이고 마지막 연산을 되돌린다.</li>
+<li>저장되지 않은 변경이 있는데 종료하려 하면 거부하고 <code>:wq</code> 또는 <code>:q!</code> 안내.</li>
+<li>비정상 종료 대비: 변경이 있으면 30초마다 <code>.regforge/autosave/</code>에 임시 저장, 다음 시작 때 복구 여부를 묻는다.</li>
+</ul>
+</section><section class="sec"><h2 id="s17">17. 테스트</h2>
+<ul>
+<li><code>tests/core</code>: 모델, 숫자 파싱, YAML 왕복, 계산 속성, 검사 규칙별, 연산별, history.</li>
+<li><code>tests/gen</code>: 생성기 출력 골든 파일 비교.</li>
+<li><code>tests/tui</code>: Textual <code>App.run_test()</code> + <code>pilot.press(...)</code>로 키 시퀀스 재생, 스냅샷 비교.</li>
+<li><code>tests/fixtures</code>:<ul>
+<li><code>small/</code>: 부록 A 그대로</li>
+<li><code>errors/</code>: 10장 규칙마다 하나씩 걸리는 프로젝트</li>
+<li><code>big/</code>: 부록 B로 생성(저장소에는 생성 스크립트만)</li>
+</ul>
+</li>
+<li>CI: <code>pytest</code>, <code>ruff</code>, <code>regforge check tests/fixtures/small/soc_top.reg.yaml</code>.</li>
+</ul>
+</section><section class="sec"><h2 id="s18">18. 미결 사항과 확정된 결정</h2>
+<h3 id="s18-1">18.1 미결 사항 (사용자 확인 필요)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>질문</th>
+<th>v1 임시 결정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>인스턴스 하나만 다른 값(override)이 필요한가</td>
+<td>넣지 않음. 4.4처럼 키만 예약</td>
+</tr>
+<tr>
+<td>2</td>
+<td>실제 엑셀의 열 목록과 의미</td>
+<td>열은 레지스터 맵 포맷으로 확정(5.6). 기존 엑셀은 사용자 정의 열과 매핑 파일로 수용</td>
+</tr>
+<tr>
+<td>3</td>
+<td>기존 사내 도구가 먹는 CSV 형식</td>
+<td><code>csv_legacy</code> 매핑으로 맞춤. 샘플 CSV 필요</td>
+</tr>
+<tr>
+<td>4</td>
+<td>레지스터 폭 32비트 외 필요 여부</td>
+<td>32비트만</td>
+</tr>
+<tr>
+<td>5</td>
+<td>리플 이동을 기본 동작으로 할지</td>
+<td>기본은 리플 없음 + 충돌 표시</td>
+</tr>
+<tr>
+<td>6</td>
+<td>팀 뷰 수정 권한</td>
+<td>누구나 <code>S</code>로 수정, git 리뷰로 관리</td>
+</tr>
+<tr>
+<td>7</td>
+<td>여러 사람이 같은 IP 파일을 동시에 고칠 때</td>
+<td>git 병합에 맡김. 결정적 저장으로 충돌 최소화</td>
+</tr>
+<tr>
+<td>8</td>
+<td>RAM·예약 영역 같은 레지스터 없는 주소 영역을 최상위에 표현할지</td>
+<td>넣지 않음</td>
+</tr>
+<tr>
+<td>9</td>
+<td>여러 IP 파일을 칩 전체(SoC) 주소 맵으로 묶어 겹침을 검사할지</td>
+<td>v1 범위 밖. IP마다 <code>base</code>만 가짐</td>
+</tr>
+<tr>
+<td>11</td>
+<td>수만 줄 IP 파일의 로드 시간</td>
+<td>14장 기준 실측 후 필요하면 빠른 로더 병행</td>
+</tr>
+<tr>
+<td>12</td>
+<td>addressmap·register 행에 적은 <code>Access</code>의 뜻(필드의 기본값인지 요약인지)</td>
+<td>필드의 SW만 저장. 가져올 때 경고하고 버림</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>rtl:</code> 설정의 실제 값(버스 프로토콜, 리셋, 포트 이름 규칙, 동기화 회로)</td>
+<td>6.2의 예시 값</td>
+</tr>
+<tr>
+<td>14</td>
+<td>시트로 내보낼 때 같은 맵의 여러 인스턴스를 표현하는 방법</td>
+<td>인스턴스마다 <code>addressmap</code>으로 펼침. 다시 가져올 때 <code>--dedupe</code>로 합침</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="s18-2">18.2 확정된 결정</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>날짜</th>
+<th>결정</th>
+<th>반영 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-11-28</td>
+<td>최상위는 맵과 다른 종류로 분리한다</td>
+<td>4.1, 4.5, 6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>최상위에는 레지스터를 직접 둘 수 없다</td>
+<td>4.5, 7.6, 7.7, 10.2 E-TOP-REG</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>최상위는 하나만 둔다</td>
+<td>1.4, 4.5</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>IP 하나의 레지스터 전체를 파일 하나로 관리한다. IP 안에 맵이 여러 개 있을 수 있다</td>
+<td>6.1, 6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>열·뷰·검사·출력 설정은 여러 IP가 함께 쓰는 공용 설정 파일에 둔다</td>
+<td>6.1, 6.2</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>최상위에 base address를 지정하고, 맵 인스턴스와 레지스터는 모두 상대 offset으로 적는다</td>
+<td>4.1, 4.2, 4.5, 6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>IP별 설정(<code>settings</code>)은 두지 않는다. 특수 기능은 필요할 때마다 프로그램 내장 기능으로 추가하고, IP 파일은 필요한 것만 쓴다</td>
+<td>1.3, 5.5, 6.2</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>파일 형식은 YAML이다(XML 아님)</td>
+<td>6장</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>객체별 검사 면제(<code>WAIVE</code>) 기능은 넣지 않는다</td>
+<td>10장</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>IP 파일은 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>instances</code>로 바로 시작한다. 버전 키와 <code>top:</code> 묶음은 두지 않는다</td>
+<td>4.5, 6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>형식 버전 키는 두지 않는다. 호환성이 필요해지면 그때 도입한다</td>
+<td>5.5, 6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>설명 키는 <code>description</code>이며 선택이다. <code>addr_width</code>는 선택이고 기본 32</td>
+<td>6.3</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>맵 안에는 인스턴스를 두지 않는다. 인스턴스는 최상위에만 둔다</td>
+<td>4.5, 6.3, 10.2 E-MAP-INST</td>
+</tr>
+<tr>
+<td>2026-11-28</td>
+<td>인스턴스·맵·레지스터·필드의 이름은 모두 YAML 키로 적는다(<code>name</code>·<code>identifier</code> 키 없음)</td>
+<td>6.3, 6.4, 10.2 E-DUP-NAME</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>vim의 <code>Ctrl-v</code>처럼 세로 블록을 잡아 한 번에 지우고 편집한다. 블록 후 <code>d</code>는 행 삭제가 아니라 칸·글자 지우기</td>
+<td>7.12~7.15, 12.3</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>)를 넣는다. <code>/</code>는 찾기, 필터는 <code>\</code>·<code>:filter</code>로 옮긴다</td>
+<td>7.16, 7.17, 12.5, 12.6</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>칸 편집은 아래 입력줄이 아니라 그 자리에서 한다(INSERT)</td>
+<td>9.11</td>
+</tr>
+<tr>
+<td>2026-12-17</td>
+<td>이동 단위를 셀 단위와 문자 단위로 나누고 <code>Tab</code>으로 바꾼다. 문자 단위의 블록은 글자 범위 직사각형</td>
+<td>9.12, 7.15</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>레지스터의 속성은 <code>spreadsheet-column-reference.md</code>의 열 14개와 사용자 속성 3개를 기준으로 한다. 그 밖의 열은 사용자 정의 속성이다</td>
+<td>5.2, 5.6</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>SW 접근은 UVM 이름 25개로 고정한다</td>
+<td>5.3</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>레지스터 크기는 word 크기와 같고, 버스·리셋·포트 이름 규칙과 함께 공용 설정에서 정한다</td>
+<td>4.2, 6.2</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>레지스터보다 넓은 필드는 <code>key[127:96]</code>처럼 나눠 적고, 포트는 하나로 합친다</td>
+<td>4.6</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>배열 필드와 <code>MUX</code>, <code>OVR_EN</code>·<code>OVR_VAL</code>을 넣는다. mux 출력은 F/F이고 덮어쓰기는 F/F 뒤에서 한다</td>
+<td>4.6, 10.2, 11.3</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>소프트웨어 쓰기와 하드웨어 입력이 겹치면 하드웨어가 우선한다. 쓰기 가능한 필드에 IN만 있고 LOAD가 없으면 오류다</td>
+<td>10.2 E-LOAD-MISSING, 11.3</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>한 레지스터 안에서 <code>reserved</code>만 이름을 반복할 수 있다</td>
+<td>4.2, 6.3</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>YAML 원본과 맵·인스턴스 구조를 유지한다. 시트의 <code>addressmap</code> 행 하나는 맵 하나와 인스턴스 하나에 대응한다</td>
+<td>5.6, 11.1</td>
+</tr>
+<tr>
+<td>2026-12-28</td>
+<td>인스턴스 행의 TITLE·DESC는 참조하는 맵의 값이다. 인스턴스에는 <code>title</code>·<code>description</code> 키를 두지 않는다</td>
+<td>5.2, 7.3</td>
+</tr>
+</tbody>
+</table></div>
+</section><section class="sec"><h2 id="app-a">부록 A. 작은 샘플 (테스트 기준 데이터)</h2>
+<p><code>tests/fixtures/small/</code>에 아래 두 파일을 둔다. 예시의 <code>soc_top</code>은 여러 블록을 한 IP 파일에 담은 것이다(이 문서의 행 키·주소 예시가 모두 이 샘플 기준).</p>
+<p><code>regforge.yaml</code> (공용 설정):</p>
+<pre data-lang="yaml"><code>version: 1
+views:
+  기본: [NAME, ADDR, OFF, BITS, W, TYPE, SW, RESET, DESC, CHK]
+</code></pre>
+<p><code>soc_top.reg.yaml</code> (IP 파일):</p>
+<pre data-lang="yaml"><code>ip: soc_top
+base: 0x4000_0000
+instances:
+  uart0: { map: uart_map, offset: 0x0001_0000 }
+  uart1: { map: uart_map, offset: 0x0001_1000 }
+  i2c0: { map: i2c_map, offset: 0x0001_6000 }
+  dma: { map: dma_map, offset: 0x0002_0000 }
+  dma_ch: { map: dma_ch_map, offset: 0x0002_0040, dim: 8, stride: 0x40 }
+  timer: { map: timer_map, offset: 0x0003_2000, dim: 3, stride: 0x1000 }
+maps:
+  uart_map:
+    size: 0x1000
+    registers:
+      CTRL:
+        offset: 0x000
+        description: UART 제어
+        fields:
+          EN: { bits: &quot;0&quot;, sw: RW, reset: 0x1, description: 블록 활성 }
+          TX_EN: { bits: &quot;1&quot;, sw: RW }
+          RX_EN: { bits: &quot;2&quot;, sw: RW }
+          PARITY: { bits: &quot;7:6&quot;, sw: RW }
+      STATUS:
+        offset: 0x004
+        fields:
+          TX_FULL: { bits: &quot;0&quot;, type: status, sw: RO, attrs: { IN: &quot;port:&quot; } }
+          RX_EMPTY: { bits: &quot;1&quot;, type: status, sw: RO, reset: 0x1, attrs: { IN: &quot;port:&quot; } }
+      BAUD_DIV:
+        offset: 0x008
+        fields:
+          DIV: { bits: &quot;15:0&quot;, sw: RW }
+      INT_STAT:
+        offset: 0x018
+        fields:
+          TX_DONE: { bits: &quot;0&quot;, type: status, sw: W1C, attrs: { IN: &quot;port:&quot;, LOAD: &quot;port:&quot; } }
+          RX_AVAIL: { bits: &quot;1&quot;, type: status, sw: W1C, attrs: { IN: &quot;port:&quot;, LOAD: &quot;port:&quot; } }
+          OVR: { bits: &quot;2&quot;, type: status, sw: W1C, attrs: { IN: &quot;port:&quot;, LOAD: &quot;port:&quot; } }
+      INT_EN:
+        offset: 0x01C
+        fields:
+          TX_DONE: { bits: &quot;0&quot;, sw: RW }
+          RX_AVAIL: { bits: &quot;1&quot;, sw: RW }
+          OVR: { bits: &quot;2&quot;, sw: RW }
+      FIFO_LVL:
+        offset: 0x024
+        fields:
+          TX_LVL: { bits: &quot;4:0&quot;, type: status, sw: RO, attrs: { IN: &quot;port:&quot; } }
+          RX_LVL: { bits: &quot;12:8&quot;, type: status, sw: RO, reset: 0x40, attrs: { IN: &quot;port:&quot; } }   # 의도된 오류: E-RESET-WIDTH
+  i2c_map:
+    size: 0x1000
+    registers:
+      TIMING:
+        offset: 0x008
+        fields:
+          SCL_HI: { bits: &quot;9:0&quot;, sw: RW, reset: 0x3C }
+          SCL_LO: { bits: &quot;15:8&quot;, sw: RW, reset: 0x3C }   # 의도된 오류: E-FLD-OVERLAP
+  dma_map:
+    size: 0x40
+    registers:
+      CTRL:
+        offset: 0x000
+        fields:
+          EN: { bits: &quot;0&quot;, sw: RW }
+  dma_ch_map:
+    size: 0x40
+    registers:
+      CFG:
+        offset: 0x000
+        fields:
+          EN: { bits: &quot;0&quot;, sw: RW }
+          BURST: { bits: &quot;11:8&quot;, sw: RW, reset: 0xC }
+      SRC:
+        offset: 0x004
+        fields:
+          ADDR: { bits: &quot;31:0&quot;, sw: RW }
+  timer_map:
+    size: 0x1000
+    registers:
+      LOAD:
+        offset: 0x000
+        fields:
+          VAL: { bits: &quot;31:0&quot;, sw: RW }
+      LOAD_B:
+        offset: 0x000                                   # 의도된 오류: E-REG-DUP-ADDR
+        fields:
+          VAL: { bits: &quot;31:0&quot;, sw: RW }
+</code></pre>
+<p>기대 검사 결과: 오류 4건(E-RESET-WIDTH 1, E-FLD-OVERLAP 1 — SCL_LO에 표시, E-REG-DUP-ADDR 2 — LOAD와 LOAD_B 양쪽), 경고 0건, <code>usage</code>: uart_map 2, i2c_map 1, dma_map 1, dma_ch_map 8, timer_map 3.</p>
+<p>기대 주소: <code>uart0#CTRL</code> = <code>0x4001_0000</code>, <code>uart1#INT_EN</code> = <code>0x4001_101C</code>, <code>dma_ch[3]#CFG</code> = <code>0x4002_0100</code>, <code>timer[2]#LOAD</code> = <code>0x4003_4000</code>.</p>
+</section><section class="sec"><h2 id="app-b">부록 B. 큰 샘플 생성기 규칙</h2>
+<p><code>regforge sample OUT.reg.yaml --regs 5880</code>은 다음을 만든다(난수 시드 고정 = 11, 결과가 항상 같아야 함).</p>
+<ul>
+<li>IP 파일 하나(<code>OUT.reg.yaml</code>, <code>ip: soc_top</code>)에 최상위와 아래 맵을 모두 담는다.</li>
+<li>모든 인스턴스는 최상위에 둔다. 아래 <code>A + B×n</code> 표기는 A와 B 배열을 최상위에 나란히 배치한다는 뜻이다.</li>
+<li>맵: <code>sys_ctrl_map</code>(300), <code>uart_map</code>(11)×4, <code>spi_map</code>(16)×2, <code>i2c_map</code>(8)×2, <code>dma_map</code>(6) + <code>dma_ch_map</code>(6)×8, <code>gpio_map</code>(32)×2, <code>timer_map</code>(14)×3, <code>pwm_map</code>(20), <code>adc_map</code>(28), <code>usb_map</code>(448)×2 + <code>usb_ep_map</code>(12)×32, <code>ddrc_map</code>(2000)×2. 괄호는 맵 안 레지스터 수, <code>×</code>는 인스턴스 수.</li>
+<li><code>--regs</code>는 인스턴스를 펼친 레지스터 수이고 기본값은 5880이다. 다른 값을 주면 <code>ddrc_map</code>의 레지스터 수로 맞춘다((N − 1880) ÷ 2, 최소 1).</li>
+<li>레지스터 이름은 접두 패턴(<code>CLK#_CFG</code>, <code>PHY_DQ#_CFG</code> 등)에 번호를 넣어 만든다.</li>
+<li>레지스터마다 필드 1~4개, 폭은 {1,1,2,4,8,16} 중 선택, 비트 0부터 채우며 30% 확률로 2비트 건너뜀.</li>
+<li>SW는 {RW,RW,RW,RO,W1C,WO} 중 선택. RO와 W1C는 <code>type: status</code>이고 <code>IN: "port:"</code>를 넣으며, W1C에는 <code>LOAD: "port:"</code>도 넣는다. 리셋은 모두 적고 70% 확률로 0.</li>
+<li><code>sys_ctrl_map</code>의 58번째 레지스터 오프셋을 57번째와 같게 해서 주소 중복을 한 곳 넣는다. 오류는 양쪽에 표시되어 2건이다.</li>
+</ul>
+</section><section class="sec"><h2 id="app-c">부록 C. 참고 화면</h2>
+<ul>
+<li>컨셉 캔버스(그래픽 컨셉 A~E, 텍스트 컨셉 F~K): https://claude.ai/artifact/6ChoendU3WdUmyfPcuBMLp<ul>
+<li>특히 I(계층 목록·열 뷰·블록 편집), J(열 설정 팝업), K(맵 정의와 인스턴스)가 이 사양의 화면 기준이다.</li>
+</ul>
+</li>
+<li>브라우저 파일럿: https://claude.ai/artifact/F14j2ZdjB5TuCrEjaCcRBC (2026-12-17 판에 v1.9 기능 반영: <code>Tab</code> 단위 전환, 블록 편집, 찾기·치환, 그 자리 편집)</li>
+</ul>
+</section><section class="sec"><h2 id="app-d">부록 D. 구현 AI에게 줄 첫 지시 예시</h2>
+<pre data-lang="text"><code>이 저장소에 regforge-tui-spec.html 사양서와
+spreadsheet-column-reference.md 레지스터 맵 포맷 문서가 있다.
+0장의 규칙을 지키고, 13장 M1 범위만 구현해라.
+M1 검수 기준을 모두 자동 테스트로 만들고 통과시킨 뒤,
+남은 질문과 내린 결정을 docs/decisions.md에 정리해라.
+</code></pre></section>
+</div></main>
+
+<footer><div class="wrap">
+<p>v2.0은 이 페이지에서 직접 고쳤습니다. 원래의 프로젝트 문서 <code>spec/regforge-tui-spec.md</code>(v1.9)에는 아직 반영되지 않았으므로, 다르면 이 페이지가 기준입니다. 레지스터 맵 포맷은 <code>spreadsheet-column-reference.md</code>를 따릅니다.</p>
+<ul>
+<li><a href="https://claude.ai/artifact/F14j2ZdjB5TuCrEjaCcRBC">브라우저 TUI 파일럿</a> — 키 동작과 화면 느낌 참고</li>
+<li><a href="https://claude.ai/artifact/6ChoendU3WdUmyfPcuBMLp">UI 컨셉 캔버스</a> — 화면 기준은 컨셉 I · J · K</li>
+</ul>
+</div></footer>
+
+<script>
+{
+  for (const pre of document.querySelectorAll('pre')) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'copy'; b.textContent = '복사';
+    b.addEventListener('click', async () => {
+      const t = pre.querySelector('code').innerText;
+      try { await navigator.clipboard.writeText(t); b.textContent = '복사됨'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents(pre.querySelector('code')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Ctrl+C'; }
+      setTimeout(() => (b.textContent = '복사'), 1400);
+    });
+    pre.appendChild(b);
+  }
+  const links = [...document.querySelectorAll('.nav a')];
+  const map = new Map(links.map((a) => [decodeURIComponent(a.getAttribute('href').slice(1)), a]));
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) { links.forEach((a) => a.classList.remove('on')); const a = map.get(e.target.id); if (a) { a.classList.add('on'); a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  document.querySelectorAll('.sec h2[id]').forEach((h) => io.observe(h));
+}
+</script>
+</body>
+</html>
