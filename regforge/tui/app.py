@@ -363,6 +363,9 @@ class RegForgeApp(App, inherit_bindings=False):
         elif menu and menu.on_folder and event.key in ("enter", "down"):
             self.file_menu = None
             self.guard(self.complete_command, 1)
+        elif self.prompt == ":" and event.key in ("up", "down"):
+            self.file_menu = None
+            self.command.recall(-1 if event.key == "up" else 1)
         else:
             self.file_menu = None
             submit = lambda: self.submit_command(self.command.value)  # noqa: E731
@@ -1051,7 +1054,7 @@ class RegForgeApp(App, inherit_bindings=False):
     def open_command(self, prompt: str) -> None:
         self.prompt = prompt
         self.query_one("#prompt", Static).update(prompt)
-        self.command.value = ""
+        self.command.start()
         self.command.display = True
         self.screen.set_focus(self.command)
 
@@ -1066,6 +1069,7 @@ class RegForgeApp(App, inherit_bindings=False):
         self.close_command()
         self.say("")
         if prompt == ":":
+            self.command.remember(text)  # 실패해도 고쳐 쓸 수 있게 먼저 남긴다
             self.guard(commands.run, self, text)
             self.mode = "normal"
         elif prompt == "\\":
@@ -1087,18 +1091,14 @@ class RegForgeApp(App, inherit_bindings=False):
         if menu is None or menu.line != line:
             menu = FileMenu.start(line, self._beside_ip(""))
         if menu is None:
-            self.fill_command(commands.complete(self, line))
+            self.command.fill(commands.complete(self, line))
             return
         if not menu.paths:
             self.say("맞는 파일이 없음", "error")
             return
         menu.move(step)
         self.file_menu = menu if len(menu.paths) > 1 else None
-        self.fill_command(menu.line)
-
-    def fill_command(self, text: str) -> None:
-        self.command.value = text
-        self.command.cursor_position = len(text)
+        self.command.fill(menu.line)
 
     def do_command(self, _: int | None) -> None:
         self.open_command(":")
