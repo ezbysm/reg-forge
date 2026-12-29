@@ -191,13 +191,22 @@ class _Block:
         group = self.groups.get(path[0])
         if group is None or group.is_muxed:
             raise GenError(f"{where} · 없는 필드 {path[0]}")
-        bits = group.choices()[()] if group.is_even else []
+        bits = self.whole(group) if group.is_even else []
         if len(bits) != group.width:
             raise GenError(f"{where} · {path[0]}에 빠진 필드가 있음 · regforge check 로 확인")
         name = f"whole_{group.name.lower()}"
         if all(w[1] != name for w in self.wires):
             self.wires.append((group.width, name, self.join(bits)))
         return name, group.width, self.reset_of(bits)
+
+    @staticmethod
+    def whole(group: Group) -> list:
+        """MUX가 없는 묶음의 모든 비트. 자리는 포트 전체에서 센다."""
+        bits = []
+        for reg, fld in group.members:
+            msb, lsb = group.span(fld)
+            bits += [(at, reg, fld, at - lsb) for at in range(lsb, msb + 1)]
+        return bits
 
     @staticmethod
     def join(bits: list) -> str:
@@ -350,28 +359,37 @@ class _Block:
         return name
 
     def mux(self, group: Group, clock: str, where: str) -> str:
-        """선택된 필드의 값을 F/F에 싣는다. 고른 필드가 없으면 이전 값을 유지한다."""
-        if not group.mux:
-            raise GenError(f"{where} · MUX 값 오류 · regforge check 로 확인")
-        widths = [msb - lsb + 1 for *_, (msb, lsb) in group.mux]
+        """배열 출력. 고르지 않은 앞 번호마다 mux가 하나씩 있다."""
         if not group.is_even:
-            raise GenError(f"{where} · 선택 신호 수가 배열과 맞지 않음")
-        by_choice, zero = group.choices(), (0,) * group.taken
-        if zero not in by_choice or any(len(b) != group.width for b in by_choice.values()):
+            raise GenError(f"{where} · MUX가 배열과 맞지 않음 · regforge check 로 확인")
+        lanes = sorted(group.lanes().items(), reverse=True)
+        if len(lanes) != prod(group.dims):
+            raise GenError(f"{where} · 배열에 빠진 필드가 있음 · regforge check 로 확인")
+        names = [self.lane_mux(group, lane, members, clock) for lane, members in lanes]
+        return "{" + ", ".join(names) + "}" if group.dims else names[0]
+
+    def lane_mux(self, group: Group, lane: tuple[int, ...], members: list, clock: str) -> str:
+        """선택된 필드의 값을 F/F에 싣는다. 고른 필드가 없으면 이전 값을 유지한다."""
+        where, signals = self.where(*members[0]), parsed(members[0][1], "MUX")
+        widths = [msb - lsb + 1 for *_, (msb, lsb) in signals]
+        width = group.shape[-1] if group.shape else 1
+        by_choice, zero = group.choices(members), (0,) * group.taken
+        if zero not in by_choice or any(len(b) != width for b in by_choice.values()):
             raise GenError(f"{where} · 배열에 빠진 필드가 있음 · regforge check 로 확인")
         cases = []
         for choice, bits in sorted(by_choice.items()):
             code = 0
-            for n, width, (name, *_) in zip(choice, widths, group.mux, strict=True):
-                if n >> width:
-                    raise GenError(f"{where} · 선택 신호 {name}의 폭 {width}비트로 {n}번을 못 고름")
-                code = code << width | n
+            for n, size, (name, *_) in zip(choice, widths, signals, strict=True):
+                if n >> size:
+                    raise GenError(f"{where} · 선택 신호 {name}의 폭 {size}비트로 {n}번을 못 고름")
+                code = code << size | n
             cases.append((code, self.crossed_join(bits, clock)))
-        names = [self.selector(name, numbers, where) for name, numbers, _ in group.mux]
-        name = f"mux_{group.name.lower()}"
-        reset = literal(self.reset_of(by_choice[zero]), group.width)
-        select = "{" + ", ".join(names) + "}"
-        self.muxes.append(Mux(name, group.width, clock, select, sum(widths), reset, cases))
+        select = ", ".join(self.selector(name, numbers, where) for name, numbers, _ in signals)
+        name = "_".join(["mux", group.name.lower(), *map(str, lane)])
+        while any(m.name == name for m in self.muxes):  # `t[1]`과 `t_1`
+            name += "_"
+        reset = literal(self.reset_of(by_choice[zero]), width)
+        self.muxes.append(Mux(name, width, clock, "{" + select + "}", sum(widths), reset, cases))
         return name
 
     def selector(self, name: str, numbers: tuple[int, ...], where: str) -> str:

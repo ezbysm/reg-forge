@@ -372,14 +372,47 @@ def test_a_cube_without_a_mux_connects_every_element(tmp_path):
 
 
 @needs_simulator
-def test_a_mux_over_the_first_number_registers_the_rest(tmp_path):
+def test_a_mux_over_the_last_number_leaves_the_front(tmp_path):
     simulate(tmp_path, cube('OUT: "port:", MUX: "port: s[1:0]"'), """\
-    check("reset", t_o, 8'h99);
-    write(4, 8'b11_00_01_10); s_i = 1; #1 check("waits", t_o, 8'h99);
-    @(negedge pclk); check("1,1", t_o[1][1], 3); check("0,1", t_o[0][1], 1);
-    check("0,0", t_o[0][0], 2);
-    s_i = 2; @(negedge pclk); check("holds", t_o, 8'b11_00_01_10);
-    s_i = 0; @(negedge pclk); check("back", t_o, 8'h99);""")  # fmt: skip
+    check("reset", t_o, 8'b01_01_01_01);
+    write(4, 8'b11_00_01_10); s_i = 1; #1 check("waits", t_o, 8'b01_01_01_01);
+    @(negedge pclk); check("1,1", t_o[1][1], 3); check("1,0", t_o[1][0], 1);
+    check("0", t_o[0], 4'b10_10);
+    s_i = 2; @(negedge pclk); check("holds", t_o, 8'b11_01_10_10);
+    s_i = 0; @(negedge pclk); check("back", t_o, 8'b00_10_01_01);""")  # fmt: skip
+
+
+def two_muxes():
+    """3비트 test[레인][번호]. 레인 0은 tx[1]로 네 개, 레인 1은 tx[0]으로 세 개 중에서 고른다."""
+    regs = "".join(
+        f"      L{lane}:\n        offset: {lane * 4}\n        fields:\n"
+        + "".join(
+            f'          "test[{lane}][{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, '
+            f'reset: {lane * 4 + n}, attrs: {{ OUT: "port:", OVR_EN: "port: oe", '
+            f'OVR_VAL: "port: ov", MUX: "port: tx[{1 - lane}][1:0]" }} }}\n'
+            for n in range(4 - lane)
+        )
+        for lane in range(2)
+    )
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x20\n    registers:\n{regs}"
+    )
+
+
+@needs_simulator
+def test_each_leading_number_is_selected_separately(tmp_path):
+    project = two_muxes()
+    simulate(tmp_path, project, """\
+    check("reset 0", test_o[0], 0); check("reset 1", test_o[1], 4);
+    tx_i[1] = 3; tx_i[0] = 2; @(negedge pclk);
+    check("0,3", test_o[0], 3); check("1,2", test_o[1], 6);
+    tx_i[1] = 1; tx_i[0] = 3; @(negedge pclk);
+    check("0,1", test_o[0], 1); check("1 holds", test_o[1], 6);
+    ov_i[0] = 7; ov_i[1] = 2; oe_i = 1; #1 check("override", test_o, 6'b010_111);""")  # fmt: skip
+    found = shapes(sv_regblock(project, "m"))
+    assert found["tx_i"] == ("input", "[1:0][1:0]")
+    assert found["test_o"] == ("output", "[1:0][2:0]")
 
 
 GEAR = "".join(

@@ -167,21 +167,21 @@ def parsed(obj: Field | Register, key: str) -> Any:
 
 # ==== 묶음(4.6) ===========================================================
 Number = tuple[int, ...]
-Bit = tuple[int, Register, Field, int]  # (출력 포트에서의 자리, 레지스터, 필드, 필드 안의 비트)
+Member = tuple[Register, Field]
+Bit = tuple[int, Register, Field, int]  # (출력의 비트, 레지스터, 필드, 필드 안의 비트)
 
 
 @dataclass
 class Group:
     """기본 이름이 같고 대괄호가 있는 필드들. 포트를 함께 쓴다.
 
-    필드 하나는 `번호들 + 비트 구간`이다. MUX의 선택 신호가 앞에서부터 하나씩 맡고,
-    남은 번호와 비트가 출력 포트의 차원이 된다.
+    필드 하나는 `번호들 + 비트 구간`이다. MUX의 선택 신호는 뒤쪽 번호들을 고르고, 남은 앞
+    번호와 비트가 출력 포트의 차원이 된다. mux는 앞 번호마다 하나씩 있고 서로 다를 수 있다.
     """
 
     name: str
-    members: list[tuple[Register, Field]]  # 오프셋, 비트 순서
-    mux: tuple | None = None  # 선택 신호들
-    is_muxed: bool = False  # MUX를 적은 필드가 있다. 값이 틀렸으면 mux는 None이다
+    members: list[Member]  # 오프셋, 비트 순서
+    signals: set[int] = field(default_factory=set)  # 필드마다의 선택 신호 수. -1은 틀린 MUX
     element: int = 0  # 구간 없이 번호만 붙은 여러 비트 필드들이면 하나의 폭, 아니면 0
 
     def find_element(self) -> None:
@@ -210,16 +210,27 @@ class Group:
         return next((f for _, f in self.members if len(self.place(f)[0]) != self.depth), None)
 
     @property
+    def is_muxed(self) -> bool:
+        """MUX를 적은 필드가 있다."""
+        return self.signals != {0}
+
+    @property
     def taken(self) -> int:
-        """선택 신호가 맡은 대괄호의 수."""
-        return len(self.mux or ())
+        """선택 신호가 고르는 대괄호의 수."""
+        return max(0, *self.signals)
+
+    @property
+    def free(self) -> int:
+        """고르지 않고 남는 앞 번호의 수."""
+        return max(0, self.depth - self.taken)
 
     @cached_property
     def shape(self) -> Number:
         """출력 포트의 차원들. 마지막이 비트다. 모두 골라 1비트만 남으면 비어 있다."""
         places = [self.place(f) for _, f in self.members]
         rows = [(*n, msb) for n, (msb, _) in places if len(n) == self.depth]
-        return tuple(max(column) + 1 for column in zip(*rows, strict=True))[self.taken :]
+        sizes = tuple(max(column) + 1 for column in zip(*rows, strict=True))
+        return sizes[: self.free] + sizes[self.free + self.taken :]
 
     @property
     def dims(self) -> Number:
@@ -231,32 +242,36 @@ class Group:
         """출력 포트의 전체 폭."""
         return prod(self.shape)
 
-    def position(self, rest: Number) -> int:
-        """남은 번호들과 비트가 출력 포트에서 차지하는 자리."""
-        return _join(rest, self.shape)
-
     def span(self, fld: Field) -> tuple[int, int]:
         """MUX가 없을 때 필드가 포트 전체에서 차지하는 (msb, lsb)."""
         numbers, (msb, lsb) = self.place(fld)
-        start = self.position((*numbers, lsb))
-        return start + msb - lsb, start
+        start = _join(numbers, self.dims) * self.shape[-1]
+        return start + msb, start + lsb
 
     @property
     def is_even(self) -> bool:
         """비트마다 자리를 정할 수 있는지. 아니면 다른 규칙이 이미 오류로 알린다."""
         spare = 0 if self.element else 1
         too_wide = any(m - n >= 32 for m, n in (self.place(f)[1] for _, f in self.members))
-        return self.odd is None and not too_wide and self.taken <= self.depth + spare
+        fits = len(self.signals) == 1 and -1 not in self.signals
+        return self.odd is None and not too_wide and fits and self.taken <= self.depth + spare
 
-    def choices(self) -> dict[Number, list[Bit]]:
-        """선택하는 번호들 → 그때 출력되는 비트들. MUX가 없으면 () 하나다."""
-        found: dict[Number, list[Bit]] = {}
+    def lanes(self) -> dict[Number, list[Member]]:
+        """고르지 않는 앞 번호들 → 그 필드들. MUX가 있으면 저마다 mux 하나다."""
+        found: dict[Number, list[Member]] = {}
         for reg, fld in self.members:
+            found.setdefault(self.place(fld)[0][: self.free], []).append((reg, fld))
+        return found
+
+    def choices(self, members: list[Member]) -> dict[Number, list[Bit]]:
+        """한 lane에서 고르는 번호들 → 그때 출력되는 비트들. MUX가 없으면 () 하나다."""
+        found: dict[Number, list[Bit]] = {}
+        for reg, fld in members:
             numbers, (msb, lsb) = self.place(fld)
             for bit in range(lsb, msb + 1):
-                full = (*numbers, bit)
-                at = self.position(full[self.taken :])
-                found.setdefault(full[: self.taken], []).append((at, reg, fld, bit - lsb))
+                chosen = (*numbers, bit)[self.free :]
+                at = bit if self.taken < len(chosen) else 0
+                found.setdefault(chosen[: self.taken], []).append((at, reg, fld, bit - lsb))
         return found
 
 
@@ -269,9 +284,7 @@ def groups_of(regmap: RegMap) -> dict[str, Group]:
             group = groups.setdefault(parts[0], Group(parts[0], []))
             group.members.append((reg, fld))
             mux = parsed(fld, "MUX")
-            if mux is not None and mux is not BAD and group.mux is None:
-                group.mux = mux
-            group.is_muxed |= fld.attrs.get("MUX") not in (None, "")
+            group.signals.add(-1 if mux is BAD else len(mux or ()))
     for group in groups.values():
         group.find_element()
     return groups
@@ -304,7 +317,7 @@ class Selector:
         lost = prod(self.dims) - len(self.numbers)
         if not lost:
             return None
-        at = _first_gap({(): {_join(n, self.dims) for n in self.numbers}}, prod(self.dims))[1]
+        at = _first_gap({_join(n, self.dims) for n in self.numbers}, prod(self.dims))
         return _split(at, self.dims), lost
 
 
@@ -505,22 +518,33 @@ class _MapCheck(_Reporter):
 
     # ---- 묶음 ----
     def group(self, group: Group) -> None:
-        first = group.members[0]
-        keys = ["CLK", "OUT", "OVR_EN", "OVR_VAL", "MUX"]
+        first, lanes = group.members[0], group.lanes()
+        keys = ["CLK", "OUT", "OVR_EN", "OVR_VAL"]
         if not group.is_muxed:
             keys += ["IN", "LOAD"]
         for key in keys:
             if len({parsed(f, key) for _, f in group.members}) > 1:
                 self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
-        if group.mux and len(set(group.mux)) < len(group.mux):
-            twice = next(s for s in group.mux if group.mux.count(s) > 1)
-            self.report("E-MUX-DUP", *first, f"같은 선택 신호 반복 {signal_name(*twice[:2])}")
+        if len(group.signals - {-1}) > 1:
+            self.report("E-GROUP-DIFF", *first, "묶음 값 다름 MUX")
+        elif -1 not in group.signals:  # 틀린 MUX는 E-VALUE-FORMAT이 알린다
+            for members in lanes.values():
+                if len({parsed(f, "MUX") for _, f in members}) > 1:
+                    self.report("E-GROUP-DIFF", *members[0], "묶음 값 다름 MUX")
+        seen = set()
+        for reg, fld in group.members:
+            mux = parsed(fld, "MUX")
+            if mux and mux is not BAD and mux not in seen:
+                seen.add(mux)
+                if twice := next((s for s in mux if mux.count(s) > 1), None):
+                    text = f"같은 선택 신호 반복 {signal_name(*twice[:2])}"
+                    self.report("E-MUX-DUP", reg, fld, text)
         if group.odd:
             self.report("E-GROUP-DIFF", *first, f"대괄호 수 다름 {group.odd.name}")
         elif not group.is_muxed and not group.depth:
             self.slices(group)
-        elif group.is_even and (group.mux or not group.is_muxed):
-            self.array(group)
+        elif group.is_even:
+            self.array(group, lanes)
 
     def selectors(self) -> None:
         """이름이 같은 선택 신호들을 입력 포트 하나로 합칠 수 있는지 본다."""
@@ -548,64 +572,59 @@ class _MapCheck(_Reporter):
                 return
             expected = msb + 1
 
-    def array(self, group: Group) -> None:
+    def array(self, group: Group, lanes: dict[Number, list[Member]]) -> None:
         """배열의 번호와 비트가 출력 포트를 빈틈과 겹침 없이 채우는지 본다."""
-        first, choices, dims = group.members[0], group.choices(), group.dims
+        rule = "E-MUX-GAP" if group.is_muxed else "E-SLICE-GAP"
         row = group.shape[-1] if group.shape else 1  # 마지막 차원의 폭
+        gaps = []  # (lane의 첫 필드, 번호들, 채운 비트들)
+        for lane, members in sorted(lanes.items()):
+            first, choices = members[0], group.choices(members)
+            if group.is_muxed:
+                self.selection(group, lane, first, choices)
+            for choice, bits in sorted(choices.items()):
+                numbers, count = (*lane, *choice), Counter(b[0] for b in bits)
+                twice = min((at for at, n in count.items() if n > 1), default=None)
+                if twice is not None:
+                    what = "배열 번호" if group.element else "구간"
+                    if group.shape and not group.element:
+                        numbers = (*numbers, twice)
+                    name = signal_name(group.name, numbers)
+                    self.report("E-SLICE-GAP", *first, f"{what} 겹침 {name}")
+                    return
+                if len(count) < row:
+                    gaps.append((first, numbers, count))
+        absent = prod(group.dims) - len(lanes)
+        if absent:
+            at = _first_gap({_join(lane, group.dims) for lane in lanes}, prod(group.dims))
+            name = signal_name(group.name, _split(at, group.dims))
+            more = f" 외 {absent - 1}" if absent > 1 else ""
+            self.report(rule, *group.members[0], f"배열 번호 빠짐 {name}{more}")
+        elif gaps:
+            first, numbers, count = gaps[0]
+            name, at = signal_name(group.name, numbers), _first_gap(count, row)
+            if group.is_muxed:
+                lost = sum(row - len(count) for *_, count in gaps)
+                more = f" 외 {lost - 1}" if lost > 1 else ""
+                self.report(rule, *first, f"출력 비트 빠짐 {name}[{at}]{more}")
+                return
+            end = min((b for b in count if b > at), default=row) - 1
+            self.report(rule, *first, f"구간 빈틈 {_slice(name, end, at)}")
 
-        def show(choice: Number, at: int, whole: bool) -> str:
-            """출력 포트의 자리 → 이름. whole이면 비트를 뺀다."""
-            rest = _split(at, group.shape)
-            return signal_name(group.name, (*choice, *(rest[:-1] if whole else rest)))
-
-        filled: dict[Number, Counter] = {}
-        for choice, bits in choices.items():
-            filled[choice] = Counter(b[0] for b in bits)
-        for choice, count in filled.items():
-            twice = min((at for at, n in count.items() if n > 1), default=None)
-            if twice is not None:
-                what = "배열 번호" if group.element else "구간"
-                name = show(choice, twice, bool(group.element))
-                self.report("E-SLICE-GAP", *first, f"{what} 겹침 {name}")
-                break
+    def selection(self, group: Group, lane: Number, first: Member, choices: dict) -> None:
+        """mux 하나의 선택 신호가 필드들을 고를 수 있는지 본다."""
         if min(choices) != (0,) * group.taken:
-            self.report("E-MUX-ZERO", *first, "선택 번호 0 필드 없음")
-        for n, (name, numbers, (msb, lsb)) in enumerate(group.mux or ()):
+            which = f" {signal_name(group.name, lane)}" if lane else ""
+            self.report("E-MUX-ZERO", *first, f"선택 번호 0 필드 없음{which}")
+        for n, (name, numbers, (msb, lsb)) in enumerate(parsed(first[1], "MUX")):
             needed = max(c[n] for c in choices).bit_length()
             if needed > msb - lsb + 1:
                 text = f"선택 신호 폭 부족 · {signal_name(name, numbers)}는 {needed}비트 이상"
                 self.report("E-MUX-WIDTH", *first, text)
-        rule = "E-MUX-GAP" if group.mux else "E-SLICE-GAP"
-        # 줄 하나가 통째로 없으면 번호로, 일부만 없으면 비트로 알린다
-        rows = {choice: {at // row for at in count} for choice, count in filled.items()}
-        absent = prod(dims) * len(rows) - sum(map(len, rows.values()))
-        if absent:
-            choice, at = _first_gap(rows, prod(dims))
-            more = f" 외 {absent - 1}" if absent > 1 else ""
-            self.report(rule, *first, f"배열 번호 빠짐 {show(choice, at * row, True)}{more}")
-            return
-        lost = group.width * len(filled) - sum(map(len, filled.values()))
-        if not lost:
-            return
-        choice, at = _first_gap(filled, group.width)
-        if group.mux:
-            more = f" 외 {lost - 1}" if lost > 1 else ""
-            self.report(rule, *first, f"출력 비트 빠짐 {show(choice, at, False)}{more}")
-            return
-        end = at
-        while (end + 1) % row and end + 1 not in filled[choice]:
-            end += 1
-        name = _slice(show(choice, at, True), end % row, at % row)
-        self.report(rule, *first, f"구간 빈틈 {name}")
 
 
-def _first_gap(present: dict[Number, Collection[int]], size: int) -> tuple[Number, int]:
+def _first_gap(present: Collection[int], size: int) -> int:
     """비어 있는 첫 자리. 자리는 채운 것보다 하나 많이만 보면 나온다."""
-    for choice in sorted(present):
-        for at in range(min(size, len(present[choice]) + 1)):
-            if at not in present[choice]:
-                return choice, at
-    raise ValueError("빈 자리 없음")
+    return next(at for at in range(min(size, len(present) + 1)) if at not in present)
 
 
 # ==== 인스턴스 배치 =======================================================

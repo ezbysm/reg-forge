@@ -211,7 +211,7 @@ def test_numbered_fields_of_several_bits_form_an_array():
     group = groups_of(project.maps["m"])["tx"]
     assert (group.element, group.width) == (3, 6)
     assert group.shape == (2, 3)
-    assert [at for at, *_ in group.choices()[()]] == [0, 1, 2, 3, 4, 5]
+    assert [group.span(f) for _, f in group.members] == [(2, 0), (5, 3)]
 
 
 def test_one_bit_numbered_fields_are_still_slices():
@@ -250,11 +250,11 @@ SHAPES = [
     ((2, 2, 2), "", 2, (), (2, 2, 2, 2)),
     ((2, 3), "", 1, (), (2, 3)),
     ((2, 2, 3), "", 1, (), (2, 2, 3)),
-    ((2, 3), "[2:0]", 3, (1,), (3, 3)),
-    ((2, 3), "", 3, (1,), (3, 3)),
+    ((2, 3), "[2:0]", 3, (2,), (2, 3)),
+    ((2, 3), "", 3, (2,), (2, 3)),
     ((2, 3), "", 3, (1, 2), (3,)),
     ((2, 2, 2), "", 3, (1,), (2, 2, 3)),
-    ((2, 2, 3), "", 1, (1,), (2, 3)),
+    ((2, 2, 3), "", 1, (1,), (2, 3)),  # 1비트면 마지막 번호는 비트다
     ((2, 2, 3), "", 1, (1, 1), (3,)),
     ((2, 2, 3), "", 1, (1, 1, 2), ()),
 ]
@@ -277,16 +277,74 @@ def test_numbers_left_by_the_mux_are_port_dimensions(case):
     assert groups_of(project.maps["m"])["t"].shape == case[4]
 
 
-def test_a_mux_reports_missing_rows_of_the_output():
-    def missing(*skip):
-        names = [(a, b) for a in range(3) for b in range(3) if (a, b) not in skip]
-        return gear(*((f"t[{a}][{b}]", f"{a * 9 + b * 3 + 2}:{a * 9 + b * 3}") for a, b in names),
-                    attrs='{ MUX: "port: s[1:0]" }')  # fmt: skip
+def eight(lane, mux, count=8):
+    """8비트 필드 test[lane][0], test[lane][1], …"""
+    return [(f"test[{lane}][{n}]", mux) for n in range(count)]
 
-    assert [(i.id, i.message) for i in validate(missing((1, 2))).all] == [
-        ("E-MUX-GAP", "배열 번호 빠짐 t[1][2]")
-    ]
-    assert ids(missing((1, 0), (1, 1), (1, 2))) == []  # 고르는 번호는 통째로 비어도 된다
+
+def bytes_ip(*fields):
+    """8비트 필드들을 레지스터에 네 개씩 채운다."""
+    regs = ""
+    for n, (name, mux) in enumerate(fields):
+        if n % 4 == 0:
+            regs += f"      R{n // 4}:\n        offset: {n}\n        fields:\n"
+        attrs = f'{{ MUX: "{mux}" }}' if mux else "{}"
+        regs += f'          "{name}": {{ bits: "{n % 4 * 8 + 7}:{n % 4 * 8}", sw: RW, '
+        regs += f"attrs: {attrs} }}\n"
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x100\n    registers:\n{regs}"
+    )
+
+
+TX0, TX1 = "port: tx[0][2:0]", "port: tx[1][2:0]"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        eight(0, TX0),
+        eight(0, TX0) + eight(1, TX1),
+        eight(0, TX1) + eight(1, TX0),  # 선택 신호의 번호와 필드의 번호는 관계없다
+        eight(0, TX0) + eight(1, TX0),
+        eight(0, TX0) + eight(1, TX1, 5),  # 고르는 번호는 앞 번호마다 달라도 된다
+        eight(0, "port: a[2:0]") + eight(1, "port: b[3:0]"),
+    ],
+)
+def test_each_leading_number_has_its_own_mux(fields):
+    project = bytes_ip(*fields)
+    assert ids(project) == []
+    group = groups_of(project.maps["m"])["test"]
+    assert group.shape == (1 + (len(fields) > 8), 8)
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        (eight(0, TX0) + eight(1, TX1, 7) + [("test[1][7]", TX0)],
+         ("E-GROUP-DIFF", "test[1][0]", "묶음 값 다름 MUX")),
+        (eight(0, TX0, 7) + [("test[0][7]", "")],
+         ("E-GROUP-DIFF", "test[0][0]", "묶음 값 다름 MUX")),
+        (eight(0, TX0) + eight(1, ""), ("E-GROUP-DIFF", "test[0][0]", "묶음 값 다름 MUX")),
+        (eight(0, TX0) + eight(2, TX1), ("E-MUX-GAP", "test[0][0]", "배열 번호 빠짐 test[1]")),
+        (eight(0, TX0) + eight(1, TX1)[1:],
+         ("E-MUX-ZERO", "test[1][1]", "선택 번호 0 필드 없음 test[1]")),
+        (eight(0, "port: a[2:0]") + eight(1, "port: b[1:0]"),
+         ("E-MUX-WIDTH", "test[1][0]", "선택 신호 폭 부족 · b는 3비트 이상")),
+    ],
+)  # fmt: skip
+def test_mux_mistakes_point_at_the_leading_number(fields, expected):
+    rule, name, message = expected
+    found = [(i.id, i.path.partition(".")[2], i.message) for i in validate(bytes_ip(*fields)).all]
+    assert found == [(rule, name, message)]
+
+
+def test_one_bit_fields_with_different_muxes_are_still_an_error():
+    names = [(a, b) for a in range(2) for b in range(4)]
+    muxes = [f'{{ MUX: "port: s{a}[1:0]" }}' for a, _ in names]
+    lines = [f'"t[{a}][{b}]": {{ bits: "{a * 4 + b}", sw: RW, attrs: {mux} }}'
+             for (a, b), mux in zip(names, muxes, strict=True)]  # fmt: skip
+    assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]
 
 
 def test_selector_mistakes_are_found_before_generating():
