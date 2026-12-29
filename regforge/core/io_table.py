@@ -18,6 +18,8 @@ from .validate import split_name
 
 LABELS = [a.label for a in BUILTIN if a.label]
 _KEY_OF = {a.label: a.key for a in BUILTIN if a.label}
+# 라벨과 철자가 다른 짧은 열 키 → 라벨
+_LABEL_OF = {key: label for label, key in _KEY_OF.items() if key != label.upper()}
 SHEET_ORDER = [
     "Identifier", "Type", "Offset", "Position", "Access", "Hardware Volatile", "Reset Value",
     "Return To Zero", "Input Value", "Output Port", "Load Enable", "Clock Domain", "Title",
@@ -200,6 +202,10 @@ def import_sheet(
     if missing:
         raise TableError([f"필수 열 없음: {', '.join(missing)}"])
     build = _SheetBuilder(config.registry)
+    for label in labels:
+        # 화면용 짧은 열 키를 받으면 값이 형식 검사 없이 들어가거나 내보낼 때 사라진다
+        if right := _LABEL_OF.get(label):
+            build.bad(1, label, f"사양에 없는 열 이름 · {right}(으)로 적기")
     for number, raw in body:
         build.row(number, {canonical_label(k): v for k, v in raw.items()})
     build.check_resets()
@@ -372,8 +378,9 @@ def export_sheet(project: Project, path: str | Path) -> None:
 
 # ==== 평탄한 CSV ==========================================================
 def flat_rows(project: Project) -> list[list[str]]:
-    """인스턴스를 모두 펼친 표. 필드 하나가 한 줄이다."""
-    rows = [["path", "address", "register", "field", "bits", "type", "sw", "reset", "desc"]]
+    """인스턴스를 모두 펼친 표. 필드 하나가 한 줄이다. 포맷에 있는 열은 그 라벨을 쓴다."""
+    rows = [["path", "address", "register", "field",
+             "Position", "Type", "Access", "Reset Value", "Description"]]  # fmt: skip
     for inst in sorted(project.top.instances, key=lambda i: i.offset):
         for n in range(inst.dim):
             path = f"{inst.name}[{n}]" if inst.dim > 1 else inst.name

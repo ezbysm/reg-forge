@@ -1,6 +1,8 @@
 """가져오기와 내보내기. TUI 사양 11.1, 11.2."""
 
 import csv
+import re
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -286,11 +288,11 @@ def test_flat_csv(tmp_path):
         "address",
         "register",
         "field",
-        "bits",
-        "type",
-        "sw",
-        "reset",
-        "desc",
+        "Position",
+        "Type",
+        "Access",
+        "Reset Value",
+        "Description",
     ]
     assert rows[1] == ["uart0", "0x40010000", "CTRL", "EN", "0", "configuration", "RW", "0x1",
                        "블록 활성"]  # fmt: skip
@@ -302,3 +304,27 @@ def test_a_broken_quote_is_reported_as_a_table_problem(tmp_path):
     path.write_text('Identifier,Type\n"x,register\n' + "y,register\n" * 20_000, encoding="utf-8")
     with pytest.raises(TableError, match="CSV 형식 오류"):
         io_table.import_sheet(path, "chip", 0)
+
+
+def labels_in_the_reference():
+    """사양서 2장의 컬럼 사전에 적힌 라벨."""
+    file = Path(__file__).parents[2] / "spreadsheet-column-reference.md"
+    text = file.read_text(encoding="utf-8")
+    chapter = text[text.index("## 2. 컬럼 사전") : text.index("### 2.9")]
+    return re.findall(r"^\| `([^`]+)` \|", chapter, re.M)
+
+
+def test_exported_labels_are_exactly_those_of_the_reference(tmp_path):
+    out = tmp_path / "o.csv"
+    io_table.export_sheet(projects.load(SMALL), out)
+    assert len(labels_in_the_reference()) == 17
+    assert io_table.read_rows(out)[0] == labels_in_the_reference()
+
+
+@pytest.mark.parametrize(
+    ("key", "label"), [(k, v) for v, k in io_table._KEY_OF.items() if k != v.upper()]
+)
+def test_short_column_keys_are_not_accepted_as_labels(tmp_path, key, label):
+    rows = [["Identifier", "Type", key], ["m", "addressmap", ""]]
+    with pytest.raises(TableError, match=f"1행 {key}: .*{label}"):
+        io_table.import_sheet(write_csv(tmp_path / "a.csv", rows), "chip", 0)
