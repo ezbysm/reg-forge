@@ -37,6 +37,7 @@ from .bars import Bar, CommandInput, bar_text
 from .celledit import CellEditor, Edit, Preview
 from .colpopup import ColumnPopup
 from .columns import Columns, Layout
+from .filemenu import FileMenu
 from .grid import Grid, Header
 from .keyinput import translate
 from .keymap import COMMANDS, KEYS, NORMAL, VISUAL, is_prefix
@@ -104,6 +105,7 @@ class RegForgeApp(App, inherit_bindings=False):
         self.pattern: Pattern | None = None
         self.filter_text = ""
         self.preview: Preview = {}
+        self.file_menu: FileMenu | None = None  # Tab으로 고르는 중인 파일 목록
         self.prompt = ""  # 입력줄의 종류: ":" "/" "\\"
         self._last_block_key = 0.0
 
@@ -221,6 +223,8 @@ class RegForgeApp(App, inherit_bindings=False):
         return bar_text(*parts)
 
     def status_bar(self) -> Text:
+        if self.file_menu:
+            return self.file_menu.bar(self.size.width)
         modes = {"normal": "NORMAL", "line": "VISUAL LINE", "block": "VISUAL BLOCK"}
         if self.editor.edit:
             mode = (" -- INSERT -- ", theme.insert_mode)
@@ -321,15 +325,27 @@ class RegForgeApp(App, inherit_bindings=False):
         if self.editor.edit:
             await self.type_into(self.editor, event, self.commit_edit, self.cancel_edit)
         elif self.prompt:
-            submit = lambda: self.submit_command(self.command.value)  # noqa: E731
-            await self.type_into(
-                self.command, event, submit, self.close_command, self.complete_command
-            )
+            await self.type_command(event)
         elif self.focused is self.panel:
             self.panel.on_key(event)
         else:
             self.on_grid_key(event)
         return True
+
+    async def type_command(self, event: events.Key) -> None:
+        """입력줄의 키. 파일 목록이 열려 있으면 고르는 키를 먼저 처리한다."""
+        menu = self.file_menu
+        if event.key in ("tab", "shift+tab"):
+            self.guard(self.complete_command, 1 if event.key == "tab" else -1)
+        elif menu and menu.on_folder and event.key in ("enter", "down"):
+            self.file_menu = None
+            self.guard(self.complete_command, 1)
+        else:
+            self.file_menu = None
+            submit = lambda: self.submit_command(self.command.value)  # noqa: E731
+            await self.type_into(self.command, event, submit, self.close_command)
+        if self.is_running:
+            self.refresh_bars()
 
     async def type_into(
         self,
@@ -337,9 +353,8 @@ class RegForgeApp(App, inherit_bindings=False):
         event: events.Key,
         submit: Callable[[], None],
         cancel: Callable[[], None],
-        complete: Callable[[], None] = lambda: None,
     ) -> None:
-        special = {"enter": submit, "escape": cancel, "tab": complete}
+        special = {"enter": submit, "escape": cancel, "tab": lambda: None}
         if event.key in special:
             self.guard(special[event.key])
         elif event.is_printable:
@@ -1011,10 +1026,27 @@ class RegForgeApp(App, inherit_bindings=False):
         if self.is_running:
             self.refresh_all()
 
-    def complete_command(self) -> None:
-        if self.prompt == ":":
-            self.command.value = commands.complete(self, self.command.value)
-            self.command.cursor_position = len(self.command.value)
+    def complete_command(self, step: int) -> None:
+        """Tab 완성. 파일을 받는 명령이면 후보를 돌며 고른다."""
+        if self.prompt != ":":
+            return
+        line = self.command.value
+        menu = self.file_menu
+        if menu is None or menu.line != line:
+            menu = FileMenu.start(line, self._beside_ip(""))
+        if menu is None:
+            self.fill_command(commands.complete(self, line))
+            return
+        if not menu.paths:
+            self.say("맞는 파일이 없음", "error")
+            return
+        menu.move(step)
+        self.file_menu = menu if len(menu.paths) > 1 else None
+        self.fill_command(menu.line)
+
+    def fill_command(self, text: str) -> None:
+        self.command.value = text
+        self.command.cursor_position = len(text)
 
     def do_command(self, _: int | None) -> None:
         self.open_command(":")

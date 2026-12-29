@@ -28,7 +28,7 @@ SMALL = (
 )
 NAME_ONLY = ("REGFORGE",)
 HINTS = (
-    (":e 파일", "IP 파일 열기"),
+    (":e 파일", "IP 파일 열기 · Tab 으로 고르기"),
     (":newmap 이름 크기", "새로 시작 · 예: :newmap uart 0x1000"),
     (":import 파일.csv", "CSV로 새 IP 만들기"),
     (":help", "도움말"),
