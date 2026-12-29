@@ -142,7 +142,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     try:
         project = projects.load(args.file, args.config)
         if args.kind == "sheet":
-            missing = [i.name for i in project.top.instances if i.map not in project.maps]
+            missing = io_table.instances_without_map(project)
             if missing:
                 return _fail(f"{args.file} · 없는 맵을 가리키는 인스턴스: {', '.join(missing)}")
             io_table.export_sheet(project, args.out)

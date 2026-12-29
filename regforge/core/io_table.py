@@ -66,6 +66,8 @@ def read_rows(path: str | Path, sheet: str | None = None) -> list[list[str]]:
                 rows = [[_text(c) for c in row] for row in csv.reader(f)]
         except UnicodeDecodeError:
             raise TableError([f"{path.name} · UTF-8이 아님"]) from None
+        except csv.Error as e:
+            raise TableError([f"{path.name} · CSV 형식 오류 · {e}"]) from None
     while rows and not any(rows[-1]):
         rows.pop()
     return rows
@@ -160,7 +162,7 @@ class _Builder:
 
     def finish(self, ip: str, base: int, config: ProjectConfig) -> Imported:
         if ip in self.maps:
-            self.problems.append(f"IP와 맵 이름 중복 {ip} · --ip 로 다른 이름 지정")
+            self.problems.append(f"IP와 맵 이름 중복 {ip} · IP 이름을 다르게 지정")
         if not IDENT.fullmatch(ip):
             self.problems.append(f"IP 이름 형식 오류: {ip}")
         if self.problems:
@@ -314,6 +316,11 @@ def _user_labels(project: Project) -> dict[str, str]:
     declared = [a for a in project.config.registry if not a.builtin and a.key in used]
     labels = {a.key: a.label or a.key for a in declared}
     return labels | {k: k for k in sorted(used - set(labels))}
+
+
+def instances_without_map(project: Project) -> list[str]:
+    """없는 맵을 가리키는 인스턴스. 하나라도 있으면 시트로 펼칠 수 없다."""
+    return [i.name for i in project.top.instances if i.map not in project.maps]
 
 
 def export_sheet(project: Project, path: str | Path) -> None:

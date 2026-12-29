@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -117,6 +118,40 @@ def _view(app: RegForgeApp, rest: str) -> None:
     app.set_view(rest)
 
 
+def _csv_words(rest: str, usage: str) -> list[str]:
+    """파일 이름과 나머지 인자. 공백이 든 경로는 따옴표로 묶는다."""
+    try:
+        words = shlex.split(rest)
+    except ValueError:
+        raise CommandError(f"따옴표가 닫히지 않음 · 형식: {usage}") from None
+    # IP 파일 같은 다른 파일을 덮어쓰지 않게 이름을 확인한다
+    if not words or not words[0].lower().endswith(".csv"):
+        raise CommandError(f"CSV 파일 이름이 필요함 · 형식: {usage}")
+    return words
+
+
+def _export(app: RegForgeApp, rest: str, force: bool = False) -> None:
+    usage = ":export 파일.csv"
+    words = _csv_words(rest, usage)
+    if len(words) != 1:
+        raise CommandError(f"공백이 든 경로는 따옴표로 묶기 · 형식: {usage}")
+    app.export_csv(words[0], force)
+
+
+def _import(app: RegForgeApp, rest: str) -> None:
+    usage = ":import 파일.csv [이름] [base=주소]"
+    file, *options = _csv_words(rest, usage)
+    name, base = None, 0
+    for word in options:
+        if word.startswith("base="):
+            base = _number(word.removeprefix("base="), usage)
+        elif name is None:
+            name = word
+        else:
+            raise CommandError(f"모르는 옵션 {word} · 형식: {usage}")
+    app.import_csv(file, name, base)
+
+
 def _write(app: RegForgeApp, _: str) -> None:
     app.save()
 
@@ -154,6 +189,9 @@ _TABLE: dict[str, Command] = {
     "gen": lambda app, _: app.show_header(),
     "gen!": lambda app, _: app.generate(),
     "csv": lambda app, _: app.show_csv(),
+    "export": _export,
+    "export!": lambda app, rest: _export(app, rest, force=True),
+    "import": _import,
     "filter": lambda app, rest: app.set_filter(rest),
     "f": lambda app, rest: app.set_filter(rest),
     "nofilter": lambda app, _: app.set_filter(""),
@@ -171,6 +209,8 @@ def complete(app: RegForgeApp, text: str) -> str:
         names = list(app.session.project.maps)
     elif head.startswith("view"):
         names = app.columns.names()
+    elif head.startswith(("export", "import")):
+        return text
     else:
         names = app.registry.keys()
         word = word.upper()

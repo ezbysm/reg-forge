@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import os
 import time
 import traceback
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from rich.style import Style
@@ -18,11 +20,10 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Static
 
 from regforge import gen
-from regforge.core import autosave, cells, ops, textops
+from regforge.core import autosave, cells, io_table, ops, textops
 from regforge.core import project as projects
 from regforge.core.diff import diff_lines
-from regforge.core.io_table import flat_rows
-from regforge.core.io_yaml import LoadError, dumps
+from regforge.core.io_yaml import LoadError, dumps, loads
 from regforge.core.model import Project
 from regforge.core.ops import Clip, OpResult, Selection, fail
 from regforge.core.query import QueryError, parse_query
@@ -80,7 +81,7 @@ class RegForgeApp(App, inherit_bindings=False):
     def __init__(self, project: Project):
         super().__init__()
         self.session = Session(project)
-        folder = project.path or projects.Path.cwd() / f"{project.name}.reg.yaml"
+        folder = project.path or Path.cwd() / f"{project.name}.reg.yaml"
         self.ui = UiState.load(folder, project.name)
         self._ui_before = repr(self.ui)
         self.registry = project.config.registry
@@ -1048,7 +1049,15 @@ class RegForgeApp(App, inherit_bindings=False):
     def open_project(self, project: Project) -> None:
         self.session = Session(project)
         self.registry = project.config.registry
+        other_ip = project.name != self.ui.ip
+        if other_ip:  # 화면 설정은 IP마다 따로 둔다
+            self.save_ui()
+            self.ui = UiState.load(project.path or self.ui.path, project.name)
+            self._ui_before = repr(self.ui)
         self.columns = Columns(self.registry, project.config.views, self.ui)
+        if other_ip:
+            names = self.columns.names()
+            self.view, self.col = self.ui.view if self.ui.view in names else names[0], "NAME"
         self.mode, self.filter_text = "normal", ""
         self.refresh_all()
 
@@ -1076,6 +1085,64 @@ class RegForgeApp(App, inherit_bindings=False):
 
         self.push_screen(Confirm("저장하지 않고 끝난 작업이 있음 · 복구할까요?"), answer)
 
+    # ==== CSV =============================================================
+    def _beside_ip(self, file: str) -> Path:
+        """상대 경로는 열린 IP 파일이 있는 폴더가 기준이다."""
+        path = self.session.project.path
+        return (path.parent if path else Path.cwd()) / os.path.expanduser(file)
+
+    def export_csv(self, file: str, force: bool = False) -> None:
+        project, out = self.session.project, self._beside_ip(file)
+        if missing := io_table.instances_without_map(project):
+            self.say(f"내보내지 못함 · 없는 맵을 가리킴: {', '.join(missing)}", "error")
+            return
+        if out.exists() and not force:
+            self.say(f"{out.name} · 이미 있는 파일 · :export! 로 덮어쓰기", "error")
+            return
+        try:
+            io_table.export_sheet(project, out)
+        except OSError as e:
+            self.say(f"{out.name} · 내보내지 못함 · {e.strerror or e}", "error")
+            return
+        self.say(f"{out.name} · 내보냄 · 맵 {len(project.maps)}")
+
+    def import_csv(self, file: str, name: str | None = None, base: int = 0) -> None:
+        """시트로 새 IP 파일을 만들어 연다. 지금 IP 파일은 건드리지 않는다."""
+        old, source = self.session.project, self._beside_ip(file)
+        name = name or source.stem
+        out = self._beside_ip(f"{name}.reg.yaml")
+        if self.session.changes:
+            self.say("저장하지 않은 변경이 있음 · :w 저장 · :e! 버리기", "error")
+            return
+        if not ops.IDENT.fullmatch(name):
+            self.say(f"IP 이름으로 쓸 수 없음: {name} · :import 파일.csv 이름", "error")
+            return
+        if out.exists():
+            self.say(f"{out.name} · 이미 있는 파일 · :import 파일.csv 다른이름", "error")
+            return
+        try:
+            result = io_table.import_sheet(source, name, base, True, old.config)
+            # 다시 읽어 본 뒤에 쓴다. 열 수 없는 파일을 남기지 않는다
+            project = loads(dumps(result.project), old.config)
+            project.path = out.resolve()
+            projects.save(project, force=True)
+        except io_table.TableError as e:
+            self.say(f"{source.name} · 문제 {len(e.problems)}개 · 새 IP를 만들지 않음", "error")
+            self.push_screen(ListScreen(f"불러오지 못함 · {source.name}", e.problems))
+            return
+        except (LoadError, OSError) as e:
+            reason = getattr(e, "strerror", None) or e
+            self.say(f"{source.name} · 불러오지 못함 · {reason}", "error")
+            return
+        if old.path:
+            autosave.discard(old)
+        self.open_project(project)
+        issues = self.session.issues
+        self.say(f"{out.name} · 만들어 열었음 · 오류 {issues.errors} · 경고 {issues.warnings}")
+        if result.warnings:
+            title = f"불러오며 버린 값 {len(result.warnings)}개"
+            self.push_screen(ListScreen(title, result.warnings))
+
     # ==== 생성 ============================================================
     def show_header(self) -> None:
         regmap = self.session.current.map
@@ -1099,7 +1166,7 @@ class RegForgeApp(App, inherit_bindings=False):
                  f"생성 1개 · {paths[0].name}")  # fmt: skip
 
     def show_csv(self) -> None:
-        text = gen.csv_text(flat_rows(self.session.project))
+        text = gen.csv_text(io_table.flat_rows(self.session.project))
         self.push_screen(ListScreen("CSV 미리보기", text.splitlines()))
 
     def show_diff(self) -> None:
@@ -1113,9 +1180,12 @@ class RegForgeApp(App, inherit_bindings=False):
     def quit(self) -> None:
         if self.session.project.path:
             autosave.discard(self.session.project)
+        self.save_ui()
+        self.exit(return_code=0)
+
+    def save_ui(self) -> None:
         if repr(self.ui) != self._ui_before:
             try:
                 self.ui.save()
             except OSError:
                 self.log_error(traceback.format_exc())
-        self.exit(return_code=0)

@@ -295,3 +295,10 @@ def test_flat_csv(tmp_path):
     assert rows[1] == ["uart0", "0x40010000", "CTRL", "EN", "0", "configuration", "RW", "0x1",
                        "블록 활성"]  # fmt: skip
     assert any(r[:4] == ["dma_ch[3]", "0x40020100", "CFG", "EN"] for r in rows)
+
+
+def test_a_broken_quote_is_reported_as_a_table_problem(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text('Identifier,Type\n"x,register\n' + "y,register\n" * 20_000, encoding="utf-8")
+    with pytest.raises(TableError, match="CSV 형식 오류"):
+        io_table.import_sheet(path, "chip", 0)
