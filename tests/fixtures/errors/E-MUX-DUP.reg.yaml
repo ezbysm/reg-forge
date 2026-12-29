@@ -1,0 +1,15 @@
+ip: chip
+base: 0x000
+instances:
+  a: { map: m, offset: 0x000 }
+maps:
+  m:
+    size: 0x40
+    registers:
+      R:
+        offset: 0x000
+        fields:
+          "t[0][0][1:0]": { bits: "1:0", sw: RW, attrs: { MUX: "port: s[0:0], s[0:0]" } }
+          "t[0][1][1:0]": { bits: "3:2", sw: RW, attrs: { MUX: "port: s[0:0], s[0:0]" } }
+          "t[1][0][1:0]": { bits: "5:4", sw: RW, attrs: { MUX: "port: s[0:0], s[0:0]" } }
+          "t[1][1][1:0]": { bits: "7:6", sw: RW, attrs: { MUX: "port: s[0:0], s[0:0]" } }

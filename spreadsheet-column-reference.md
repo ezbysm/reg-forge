@@ -134,7 +134,7 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 | [Identifier](#identifier) | `control_register`, `key[127:96]`, `test[3][4]` | 이름, 배열 번호들, 비트 구간 | 미지정 |
 | [String](#string) | 자유 텍스트 | 문자열 | 미지정 |
 | [Type](#38-type) | `addressmap`, `register`, `configuration`, `status`, `constant` | 객체 종류 | 오류 |
-| [Mux Selection](#mux-selection) | `port: a[1:0], b[2:0]` | (이름, 비트 구간)의 목록 | 선택 없음 |
+| [Mux Selection](#mux-selection) | `port: a[1:0], b[0][2:0]` | (이름, 배열 번호들, 비트 구간)의 목록 | 선택 없음 |
 | [Override Enable](#override-enable) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
 | [Override Value](#override-value) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
 
@@ -285,7 +285,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 #### 배열 field
 
-`Identifier`에 대괄호를 여러 개 붙이면 배열이 된다. **마지막 대괄호는 비트 구간**이고, 그 앞의 대괄호는 모두 배열 번호다. 이것도 이 포맷에서 추가한 표기다.
+`Identifier`에 대괄호를 여러 개 붙이면 배열이 된다. **마지막 대괄호는 비트 구간**이고, 그 앞의 대괄호는 모두 배열 번호다. 배열 번호는 몇 개든 붙일 수 있다. 이것도 이 포맷에서 추가한 표기다.
 
 | 입력 | 이름 | 배열 번호 | 비트 구간 |
 |---|---|---|---|
@@ -296,23 +296,36 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 - `test[3][4]`부터 `test[3][0]`까지 1비트 field 5개로 적는 것과, `test[3][4:0]` 하나로 적는 것은 같은 뜻이다. **[해석]**
 - 배열 번호에는 숫자 하나만 쓴다. `test[3:0][4:0]`처럼 구간을 쓸 수 없다. **[해석]**
-- 비트 구간의 폭은 `Position`의 폭과 같아야 한다. 아래의 [번호만 붙은 배열](#번호만-붙은-배열)은 예외다.
-- 배열 번호는 모두 [Mux Selection](#mux-selection)의 선택 신호가 맡아야 한다. `Mux Selection` 없이 배열 번호를 쓰거나, 선택 신호를 다 배정한 뒤에도 배열 번호가 남으면 오류다.
+- 비트 구간의 폭은 `Position`의 폭과 같아야 한다. 아래의 [구간을 생략한 배열](#구간을-생략한-배열)은 예외다.
+- [Mux Selection](#mux-selection)의 선택 신호가 배열 번호를 앞에서부터 하나씩 맡는다. **맡지 않은 번호는 출력 포트의 차원이 된다.** `Mux Selection`이 없으면 모든 번호가 차원이다.
+- 한 배열의 모든 field는 대괄호 수가 같아야 한다.
 
-#### 번호만 붙은 배열
+`gain[1][2][7:0]`처럼 적은 배열에서 두 번호가 모두 0–2일 때의 출력 포트다.
 
-`Mux Selection` 없이 이름에 `[번호]` 하나만 붙이고 `Position`이 2비트 이상이면, 그 번호는 비트 구간이 아니라 **배열 번호**다. 고르지 않고 모두 내보내는 배열이다.
+| Mux Selection | 출력 포트 |
+|---|---|
+| 없음 | `gain[2:0][2:0][7:0]` |
+| `port: a[1:0]` | `gain[2:0][7:0]` |
+| `port: a[1:0], b[1:0]` | `gain[7:0]` |
 
-| Identifier | Position | Output Port |
-|---|---|---|
-| `tx_gear[0]` | `[2:0]` | `port:` |
-| `tx_gear[1]` | `[5:3]` | `port:` |
+`Mux Selection`이 없는 배열:
 
-- RTL 포트는 `[개수-1:0][폭-1:0]` 모양으로 하나만 만든다. 위의 예에서는 `tx_gear[1:0][2:0]`이다. `Input Value`의 포트도 같은 모양이다.
-- 모든 field의 폭이 같아야 하고, 번호는 0부터 빠짐없이 한 번씩 있어야 한다.
-- 1비트 field에 붙은 번호는 [나눠 적은 field](#register보다-넓은-field)의 비트 위치다. `key[0]`과 `key[1]`의 포트는 `key[1:0]`이다.
-- `[7:0]`처럼 구간을 적은 field가 하나라도 있으면 배열이 아니라 나눠 적은 field다.
-- 포트가 하나이므로 같은 값을 적어야 하는 열은 나눠 적은 field와 같다. `field: tx_gear`는 전체를 이어 붙인 값이고 0번이 가장 아래 비트다. `Override Value`와 `number:`의 폭도 전체 폭(6비트)에 맞춘다.
+- `Input Value`의 포트도 출력 포트와 같은 모양이다.
+- 번호는 0부터 빠짐없이 한 번씩 있어야 하고, 번호마다 비트가 모두 있어야 한다.
+- 포트가 하나이므로 같은 값을 적어야 하는 열은 [나눠 적은 field](#register보다-넓은-field)와 같다. `field: 이름`은 전체를 이어 붙인 값이고 번호가 모두 0인 field가 가장 아래 비트다. `Override Value`와 `number:`의 폭도 전체 폭에 맞춘다.
+
+#### 구간을 생략한 배열
+
+`Position`이 2비트 이상인 field는 비트 구간을 생략하고 번호만 붙일 수 있다. 이때는 **대괄호가 모두 배열 번호**이고, field 전체가 배열의 한 칸이다. `Mux Selection`이 있어도 같다.
+
+| Identifier | Position | 같은 뜻 | Mux Selection이 없을 때의 출력 포트 |
+|---|---|---|---|
+| `tx_gear[0]`, `tx_gear[1]` | 3비트씩 | 없음 | `tx_gear[1:0][2:0]` |
+| `t[0][0]` … `t[1][1]` | 3비트씩 | `t[0][0][2:0]` … `t[1][1][2:0]` | `t[1:0][1:0][2:0]` |
+
+- 모든 field의 폭이 같아야 한다.
+- 1비트 field의 마지막 번호는 비트 위치다. `key[0]`과 `key[1]`의 포트는 `key[1:0]`이고, `t[0][0]`부터 `t[1][1]`까지의 포트는 `t[1:0][1:0]`이다.
+- 같은 이름의 field 중 하나라도 `[7:0]`처럼 구간을 적었으면 마지막 대괄호는 모두 비트 구간이다.
 
 #### String
 
@@ -341,8 +354,9 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 `port:` 뒤에 선택 신호를 적는다. 둘 이상이면 쉼표로 구분한다.
 
 - **모든 선택 신호에 비트 폭을 `[msb:lsb]`로 적어야 한다.** 다른 열의 `port:`와 다른 특별한 규칙이다. 1비트 신호도 `sel[0:0]`으로 적는다.
+- 선택 신호에도 배열 번호를 붙일 수 있다. `i_tx_gear[0][2:0]`은 포트 `i_tx_gear`의 0번 원소다. 마지막 대괄호가 비트 폭이고, 그 앞은 모두 배열 번호다. 자세한 규칙은 [배열로 적은 선택 신호](#배열로-적은-선택-신호)에 있다.
 - 선택 신호는 `Identifier`의 대괄호를 **앞에서부터 하나씩** 맡는다. 첫 번째 신호가 가장 상위 번호를 고른다.
-- 선택 신호가 맡고 남은 대괄호가 출력 포트의 폭이 된다. 남은 것이 없으면 1비트 `[0:0]`이다.
+- 선택 신호가 맡고 남은 대괄호가 출력 포트의 차원과 폭이 된다. 남은 것이 없으면 1비트 `[0:0]`이다.
 
 `test[3][4]`부터 `test[0][0]`까지 있을 때:
 
@@ -362,8 +376,24 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 - 같은 배열의 모든 field에 같은 `Mux Selection`을 적는다. 일부에만 적거나 서로 다르게 적을 수 없다.
 - 선택되는 번호가 모두 0인 field가 반드시 있어야 한다. 위의 첫 번째 예에서는 `test[0][4]`부터 `test[0][0]`까지, 두 번째 예에서는 `test[0][0]`이다.
-- 출력 포트의 폭이 되는 비트는 배열 번호마다 빠짐없이 있어야 한다. 선택 신호가 고르는 번호는 비어 있어도 되며, 그때는 이전 값을 유지한다. 예를 들어 `test[3][4]`만 없다면 첫 번째 예에서는 오류이고, 두 번째 예에서는 `tx_sel1`이 3이고 `tx_sel0`이 4일 때 이전 값을 유지한다.
+- 선택 신호의 폭은 가장 큰 번호를 고를 수 있어야 한다. 번호가 0–2이면 2비트 이상이다.
+- 한 `Mux Selection`에 같은 선택 신호를 두 번 적을 수 없다. 배열 번호가 다르면 다른 신호다.
+- 출력 포트에 나가는 번호와 비트는 선택되는 번호마다 빠짐없이 있어야 한다. 선택 신호가 고르는 번호는 비어 있어도 되며, 그때는 이전 값을 유지한다. 예를 들어 `test[3][4]`만 없다면 첫 번째 예에서는 오류이고, 두 번째 예에서는 `tx_sel1`이 3이고 `tx_sel0`이 4일 때 이전 값을 유지한다.
 - 출력 포트와 F/F은 배열 전체에 하나이므로, `Clock Domain`, `Output Port`, `Override Enable`, `Override Value`도 같은 배열의 모든 field에서 같아야 한다.
+
+#### 배열로 적은 선택 신호
+
+이름이 같은 선택 신호는 RTL에서 **입력 포트 하나**로 합친다. 예를 들어 레인마다 다른 원소로 고른다.
+
+| Identifier | Mux Selection |
+|---|---|
+| `tx_eq0[0]` … `tx_eq0[4]` | `port: i_tx_gear[0][2:0]` |
+| `tx_eq1[0]` … `tx_eq1[4]` | `port: i_tx_gear[1][2:0]` |
+
+입력 포트는 `i_tx_gear[1:0][2:0]` 하나다. 원소를 적는 순서는 상관없고, 같은 원소를 여러 배열에서 함께 써도 된다.
+
+- **배열의 모든 원소가 같은 addressmap 안에 적혀 있어야 한다.** 번호는 0부터 가장 큰 번호까지다. `i_tx_gear[0]`과 `i_tx_gear[2]`만 있으면 오류다.
+- 이름이 같은 선택 신호는 배열 번호의 개수와 비트 구간이 모두 같아야 한다. 배열이 아닌 신호도 같다.
 
 #### Override Enable
 
@@ -562,14 +592,15 @@ net = connection(_PORT | _REF | _NUM)
 net_with_active = connection(_PORT | _LOW | _REF | _NUM)
 
 # ---- 사용자 속성 ------------------------------------------------------
-def mux_selection(s):                         # ((이름, (msb, lsb)), ...)
+def mux_selection(s):                         # ((이름, 배열 번호들, (msb, lsb)), ...)
     m = re.fullmatch(r"port\s*:\s*(.+)", s, re.I)
     signals = []
     for part in m[1].split(",") if m else [""]:
-        n = re.fullmatch(r"\s*([^\[\]\s]+)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])\s*", part)
+        n = re.fullmatch(r"\s*([^\[\]\s]+)((?:\[[0-9]+\])*)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])\s*", part)
         if not n:
             raise ValueError(f"port: 이름[msb:lsb] 꼴이 아님: {s!r}")
-        signals.append((identifier(n[1]), position(n[2])))
+        numbers = tuple(int(i) for i in re.findall(r"[0-9]+", n[2]))
+        signals.append((identifier(n[1]), numbers, position(n[3])))
     return tuple(signals)
 
 def override_value(s):                        # (종류, 이름 또는 경로, 비트 구간 또는 None)

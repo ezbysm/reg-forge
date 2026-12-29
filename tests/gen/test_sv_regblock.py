@@ -327,6 +327,114 @@ def test_array_ports_cross_clocks_and_can_be_overridden(tmp_path):
     #1 check("override", tx_gear_o, 6'b111_000);""")  # fmt: skip
 
 
+def cube(attrs, tail=""):
+    """2비트 필드 t[a][b][c] 여덟 개. t[0]은 레지스터 A에, t[1]은 B에 있다. 리셋 값은 c + 1."""
+    regs = "".join(
+        f"      {name}:\n        offset: {a * 4}\n        fields:\n"
+        + "".join(
+            f'          "t[{a}][{b}][{c}]{tail}": {{ bits: "{b * 4 + c * 2 + 1}:{b * 4 + c * 2}", '
+            f"sw: RW, reset: {c + 1}, attrs: {{ {attrs} }} }}\n"
+            for b in range(2)
+            for c in range(2)
+        )
+        for a, name in enumerate("AB")
+    )
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x20\n    registers:\n{regs}"
+    )
+
+
+@pytest.mark.parametrize("tail", ["", "[1:0]"])
+@pytest.mark.parametrize(
+    ("mux", "shape"),
+    [("", "[1:0][1:0][1:0][1:0]"), ("s[0:0]", "[1:0][1:0][1:0]"),
+     ("s[0:0], u[0:0]", "[1:0][1:0]"), ("s[0:0], u[0:0], v[0:0]", "[1:0]")],
+)  # fmt: skip
+def test_unselected_numbers_become_port_dimensions(tail, mux, shape):
+    override = 'OUT: "port:", OVR_EN: "port: oe", OVR_VAL: "port: ov"'
+    project = cube(override + (f', MUX: "port: {mux}"' if mux else ""), tail)
+    project.config.rtl = rtl_config()
+    found = shapes(sv_regblock(project, "m"))
+    assert (found["t_o"], found["ov_i"]) == (("output", shape), ("input", shape))
+
+
+@needs_simulator
+def test_a_cube_without_a_mux_connects_every_element(tmp_path):
+    simulate(tmp_path, cube('IN: "port:", LOAD: "port:", OUT: "port:"'), """\
+    check("reset", t_o, 16'h9999); check("reset 1,0,1", t_o[1][0][1], 2);
+    write(4, 8'b11_00_01_10);
+    check("1,1,1", t_o[1][1][1], 3); check("1,1,0", t_o[1][1][0], 0);
+    check("1,0,1", t_o[1][0][1], 1); check("1,0,0", t_o[1][0][0], 2);
+    check("0 kept", t_o[0], 8'h99);
+    t_i = 0; t_i[0][1][0] = 3; t_i[1][0][1] = 2; t_load_i = 1; @(negedge pclk); t_load_i = 0;
+    read(0, 8'b00_11_00_00); read(4, 8'b00_00_10_00);""")  # fmt: skip
+
+
+@needs_simulator
+def test_a_mux_over_the_first_number_registers_the_rest(tmp_path):
+    simulate(tmp_path, cube('OUT: "port:", MUX: "port: s[1:0]"'), """\
+    check("reset", t_o, 8'h99);
+    write(4, 8'b11_00_01_10); s_i = 1; #1 check("waits", t_o, 8'h99);
+    @(negedge pclk); check("1,1", t_o[1][1], 3); check("0,1", t_o[0][1], 1);
+    check("0,0", t_o[0][0], 2);
+    s_i = 2; @(negedge pclk); check("holds", t_o, 8'b11_00_01_10);
+    s_i = 0; @(negedge pclk); check("back", t_o, 8'h99);""")  # fmt: skip
+
+
+GEAR = "".join(
+    f"      L{lane}:\n        offset: {lane * 4}\n        fields:\n"
+    + "".join(
+        f'          "eq{lane}[{n}]": {{ bits: "{n * 4 + 3}:{n * 4}", sw: RW, '
+        f"reset: {lane * 5 + n}, "
+        f'attrs: {{ OUT: "port:", MUX: "port: gear[{lane}][2:0]" }} }}\n'
+        for n in range(5)
+    )
+    for lane in range(2)
+)
+
+
+def lanes():
+    """레인마다 4비트 값 다섯 개. 레인 n은 선택 신호 gear[n][2:0]으로 고른다."""
+    return loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        f"    size: 0x20\n    registers:\n{GEAR}"
+    )
+
+
+@needs_simulator
+def test_selector_elements_share_one_input_port(tmp_path):
+    simulate(tmp_path, lanes(), """\
+    check("reset 0", eq0_o, 0); check("reset 1", eq1_o, 5);
+    gear_i[0] = 3; gear_i[1] = 1; @(negedge pclk);
+    check("lane 0", eq0_o, 3); check("lane 1", eq1_o, 6);
+    gear_i[1] = 4; @(negedge pclk); check("lane 0 kept", eq0_o, 3); check("1,4", eq1_o, 9);
+    gear_i = 6'b010_111; @(negedge pclk); check("holds", eq0_o, 3); check("1,2", eq1_o, 7);
+    write(4, 32'h00c00); @(negedge pclk); check("written", eq1_o, 4'hc);""")  # fmt: skip
+    found = shapes(sv_regblock(lanes_with_config(), "m"))
+    assert {n: s for n, s in found.items() if "gear" in n} == {"gear_i": ("input", "[1:0][2:0]")}
+
+
+def lanes_with_config():
+    project = lanes()
+    project.config.rtl = rtl_config()
+    return project
+
+
+@needs_simulator
+def test_two_elements_can_select_two_numbers(tmp_path):
+    names = [(a, b) for a in range(2) for b in range(3)]
+    project = fields_ip(*(
+        f'"t[{a}][{b}]": {{ bits: "{n * 4 + 3}:{n * 4}", sw: RW, reset: {n + 1}, '
+        'attrs: { OUT: "port:", MUX: "port: s[1][1:0], s[0][1:0]" } }'
+        for n, (a, b) in enumerate(names)
+    ))  # fmt: skip
+    simulate(tmp_path, project, """\
+    s_i[1] = 1; s_i[0] = 2; @(negedge pclk); check("1,2", t_o, 6);
+    s_i[1] = 0; @(negedge pclk); check("0,2", t_o, 3);
+    s_i[0] = 1; @(negedge pclk); check("0,1", t_o, 2);""")  # fmt: skip
+
+
 @needs_simulator
 def test_a_constant_input_is_split_over_the_array(tmp_path):
     simulate(
@@ -372,6 +480,10 @@ def test_only_written_ports_exist():
         (['A: { bits: "0", sw: RW, attrs: { CLK: "port: c", OUT: "port:" } }'], {"sync": None},
          "sync"),
         ([x % "port: s[0:0]" for x in ARRAY], {}, "s"),
+        (['"k[0][1:0]": { bits: "1:0", sw: RO, attrs: { IN: "port:" } }',
+          '"k[1:0]": { bits: "3:2", sw: RO, attrs: { IN: "port:" } }'], {}, "대괄호 수"),
+        ([f'"k[{n}]": {{ bits: "{n}", sw: RW, attrs: {{ OUT: "port:", MUX: "port: s[1][0:0]" }} }}'
+          for n in range(2)], {}, "선택 신호"),
     ],
 )  # fmt: skip
 def test_impossible_requests_are_errors(lines, config, reason):

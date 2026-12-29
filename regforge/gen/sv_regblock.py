@@ -5,12 +5,21 @@ F/F은 버스 클럭에서 돈다. Clock Domain이 다른 필드는 입력과 �
 """
 
 from dataclasses import dataclass, field
+from math import prod
 from pathlib import Path
 from typing import Any
 
 from regforge.core.cellfmt import ACCESS
 from regforge.core.model import Field, Project, Register, RegMap
-from regforge.core.validate import BAD, Group, groups_of, parsed, split_name
+from regforge.core.validate import (
+    BAD,
+    Group,
+    groups_of,
+    parsed,
+    selectors_of,
+    signal_name,
+    split_name,
+)
 
 from .base import GenError, flat_name, render, storage_name
 
@@ -19,15 +28,14 @@ from .base import GenError, flat_name, render, storage_name
 class Port:
     direction: str  # "input" | "output"
     name: str
-    msb: int
+    msb: int  # 배열이면 원소 하나의 비트 구간
     lsb: int
-    element: int = 0  # 배열이면 원소 하나의 폭
+    dims: tuple[int, ...] = ()  # 배열이면 비트 앞에 오는 차원들
 
     @property
     def range(self) -> str:
-        if self.element:
-            return f"[{(self.msb + 1) // self.element - 1}:0][{self.element - 1}:0] "
-        return f"[{self.msb}:{self.lsb}] " if self.msb else ""
+        front = "".join(f"[{n - 1}:0]" for n in self.dims)
+        return f"{front}[{self.msb}:{self.lsb}] " if self.msb or front else ""
 
 
 @dataclass
@@ -108,7 +116,7 @@ class _Block:
     def __init__(self, project: Project, regmap: RegMap):
         self.rtl, self.map = _rtl(project), regmap
         self.registers = sorted(regmap.registers, key=lambda r: r.offset)
-        self.groups = groups_of(regmap)
+        self.groups, self.selectors = groups_of(regmap), selectors_of(regmap)
         self.fields = {(r.name, f.name): (r, f) for r in self.registers for f in r.fields}
         self.ports: dict[str, Port] = {}
         self.stores: list[Store] = []
@@ -146,10 +154,12 @@ class _Block:
         except (KeyError, IndexError, ValueError) as e:
             raise GenError(f"rtl.port_name 형식 오류: {e}") from None
 
-    def port(self, direction: str, base: str, msb: int, lsb: int = 0, element: int = 0) -> str:
+    def port(
+        self, direction: str, base: str, msb: int, lsb: int = 0, dims: tuple[int, ...] = ()
+    ) -> str:
         affix = self.rtl[f"{direction}_affix"]
         name = f"{affix['prefix']}{base}{affix['suffix']}"
-        port, old = Port(direction, name, msb, lsb, element), self.ports.get(name)
+        port, old = Port(direction, name, msb, lsb, dims), self.ports.get(name)
         if name in self.taken or (old and (direction == "output" or old != port)):
             raise GenError(f"포트 이름이 겹침: {name} · port: 이름 으로 다르게 지정")
         self.ports[name] = port
@@ -179,12 +189,15 @@ class _Block:
             reg, fld = self.fields[path]
             return storage_name(reg, fld), fld.width, fld.reset or 0
         group = self.groups.get(path[0])
-        if group is None or group.is_array:
+        if group is None or group.is_muxed:
             raise GenError(f"{where} · 없는 필드 {path[0]}")
+        bits = group.choices()[()] if group.is_even else []
+        if len(bits) != group.width:
+            raise GenError(f"{where} · {path[0]}에 빠진 필드가 있음 · regforge check 로 확인")
         name = f"whole_{group.name.lower()}"
         if all(w[1] != name for w in self.wires):
-            self.wires.append((group.width, name, self.join(group.bits())))
-        return name, group.width, self.reset_of(group.bits())
+            self.wires.append((group.width, name, self.join(bits)))
+        return name, group.width, self.reset_of(bits)
 
     @staticmethod
     def join(bits: list) -> str:
@@ -201,16 +214,18 @@ class _Block:
     @staticmethod
     def reset_of(bits: list) -> int:
         value = 0
-        for number, _, fld, at in bits:
-            value |= ((fld.reset or 0) >> at & 1) << number[-1]
+        for position, _, fld, at in bits:
+            value |= ((fld.reset or 0) >> at & 1) << position
         return value
 
     def source(self, reg: Register, fld: Field, key: str, clock: str) -> str:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
         kind, modifier, arg = parsed(fld, key)
         where, group = self.where(reg, fld), self.group_of(fld)
-        sliced = group is not None and not group.is_array and key == "IN"
-        element = group.element if sliced else 0
+        sliced = group is not None and not group.is_muxed and key == "IN"
+        if sliced and not group.is_even:
+            raise GenError(f"{where} · 대괄호 수가 다름 · regforge check 로 확인")
+        dims = group.dims if sliced else ()
         total = group.width if sliced else fld.width if key == "IN" else 1
         if kind == "number":
             if arg >> total:
@@ -219,11 +234,14 @@ class _Block:
             width = fld.width if key == "IN" else 1
             return literal(arg >> at & (1 << width) - 1, width)
         if kind == "port":
-            whole = group is not None and not group.is_array
+            whole = group is not None and not group.is_muxed
             base = arg or self.auto_name(reg, fld, whole) + ("_load" if key == "LOAD" else "")
-            signal, width = self.port("input", base, total - 1, element=element), total
-            if clock == self.clock and element:
-                signal, sliced = f"{signal}[{split_name(fld.name)[2][0]}]", False
+            signal, width = self.port("input", base, total // prod(dims) - 1, dims=dims), total
+            if clock == self.clock and dims:
+                numbers, (msb, lsb) = group.place(fld)
+                signal += "".join(f"[{n}]" for n in numbers)
+                signal += "" if fld.width == group.shape[-1] else f"[{msb}:{lsb}]"
+                sliced = False
             elif clock != self.clock:
                 signal = self.cross(signal, width, self.clock, literal(0, width), "bus")
         else:
@@ -291,7 +309,7 @@ class _Block:
         if not out:
             return
         clock, where = self.domain(fld), self.where(reg, fld)
-        if group and group.is_array:
+        if group and group.is_muxed:
             signal, width = self.mux(group, clock, where), group.width
         elif group:
             signal, width, reset = self.reference((group.name,), where)
@@ -299,12 +317,12 @@ class _Block:
         else:
             signal, width = storage_name(reg, fld), fld.width
             signal = self.to_domain(signal, width, clock, fld.reset or 0)
-        element = group.element if group else 0
+        dims = group.dims if group else ()
         name = out[2] or self.auto_name(reg, fld, True)
-        port = self.port("output", name, width - 1, element=element)
+        port = self.port("output", name, width // prod(dims) - 1, dims=dims)
         enable, value = parsed(fld, "OVR_EN"), parsed(fld, "OVR_VAL")
         if enable and value:
-            chosen = self.override(value, width, clock, where, "OVR_VAL", element)
+            chosen = self.override(value, width, clock, where, "OVR_VAL", dims)
             signal = f"{self.override(enable, 1, clock, where, 'OVR_EN')} ? {chosen} : {signal}"
         self.assigns.append((port, signal))
 
@@ -314,13 +332,16 @@ class _Block:
         return self.cross(signal, width, clock, literal(reset, width), clock)
 
     def override(
-        self, signal: tuple, width: int, clock: str, where: str, key: str, element: int = 0
+        self, signal: tuple, width: int, clock: str, where: str, key: str, dims: tuple = ()
     ) -> str:
         kind, target, bits = signal
         if kind == "port":
             msb, lsb = bits or (width - 1, 0)
-            shape = 0 if bits else element  # 폭을 적지 않으면 출력 포트와 같은 모양
-            found, name = msb - lsb + 1, self.port("input", target, msb, lsb, shape)
+            shape = () if bits else dims  # 폭을 적지 않으면 출력 포트와 같은 모양
+            found, name = (
+                msb - lsb + 1,
+                self.port("input", target, (msb + 1) // prod(shape) - 1, lsb, shape),
+            )
         else:
             name, found, reset = self.reference(target, where)
             name = self.to_domain(name, found, clock, reset)
@@ -331,30 +352,34 @@ class _Block:
     def mux(self, group: Group, clock: str, where: str) -> str:
         """선택된 필드의 값을 F/F에 싣는다. 고른 필드가 없으면 이전 값을 유지한다."""
         if not group.mux:
-            raise GenError(f"{where} · 배열 번호를 고를 MUX가 없음")
-        taken, widths = len(group.mux), [m - n + 1 for _, (m, n) in group.mux]
-        by_choice: dict[tuple[int, ...], list] = {}
-        for number, reg, fld, at in group.bits():
-            if len(number) not in (taken, taken + 1):
-                raise GenError(f"{where} · 선택 신호 수가 배열과 맞지 않음")
-            by_choice.setdefault(number[:taken], []).append((number[taken:] or (0,), reg, fld, at))
-        zero = (0,) * taken
+            raise GenError(f"{where} · MUX 값 오류 · regforge check 로 확인")
+        widths = [msb - lsb + 1 for *_, (msb, lsb) in group.mux]
+        if not group.is_even:
+            raise GenError(f"{where} · 선택 신호 수가 배열과 맞지 않음")
+        by_choice, zero = group.choices(), (0,) * group.taken
         if zero not in by_choice or any(len(b) != group.width for b in by_choice.values()):
             raise GenError(f"{where} · 배열에 빠진 필드가 있음 · regforge check 로 확인")
         cases = []
         for choice, bits in sorted(by_choice.items()):
             code = 0
-            for n, width, (name, _) in zip(choice, widths, group.mux, strict=True):
+            for n, width, (name, *_) in zip(choice, widths, group.mux, strict=True):
                 if n >> width:
                     raise GenError(f"{where} · 선택 신호 {name}의 폭 {width}비트로 {n}번을 못 고름")
                 code = code << width | n
             cases.append((code, self.crossed_join(bits, clock)))
-        names = [self.port("input", name, msb, lsb) for name, (msb, lsb) in group.mux]
+        names = [self.selector(name, numbers, where) for name, numbers, _ in group.mux]
         name = f"mux_{group.name.lower()}"
         reset = literal(self.reset_of(by_choice[zero]), group.width)
         select = "{" + ", ".join(names) + "}"
         self.muxes.append(Mux(name, group.width, clock, select, sum(widths), reset, cases))
         return name
+
+    def selector(self, name: str, numbers: tuple[int, ...], where: str) -> str:
+        """선택 신호. 배열이면 모든 원소를 담은 입력 포트 하나의 한 칸이다."""
+        port = self.selectors[name]
+        if port.odd or port.missing:
+            raise GenError(f"{where} · 선택 신호 {name}의 배열 오류 · regforge check 로 확인")
+        return signal_name(self.port("input", name, *port.bits, port.dims), numbers)
 
     def crossed_join(self, bits: list, clock: str) -> str:
         text = self.join(bits)

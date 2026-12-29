@@ -173,14 +173,18 @@ _field_ref = _connection({("field", None)})
 
 
 # ---- 사용자 속성 ---------------------------------------------------------
-def mux_selection(s: str) -> tuple[tuple[str, Bits], ...]:
+def mux_selection(s: str) -> tuple[tuple[str, tuple[int, ...], Bits], ...]:
+    """`port: a[1:0], b[0][2:0]` → (("a", (), (1, 0)), ("b", (0,), (2, 0)))."""
     m = re.fullmatch(r"port\s*:\s*(.+)", s, re.I)
     signals = []
     for part in m[1].split(",") if m else [""]:
-        n = re.fullmatch(r"\s*([^\[\]\s]+)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])\s*", part)
+        n = re.fullmatch(
+            r"\s*([^\[\]\s]+)((?:\[[0-9]+\])*)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])\s*", part
+        )
         if not n:
             raise ValueError(f"port: 이름[msb:lsb] 꼴이 아님: {s!r}")
-        signals.append((identifier(n[1]), position(n[2])))
+        numbers = tuple(int(i) for i in re.findall(r"[0-9]+", n[2]))
+        signals.append((identifier(n[1]), numbers, position(n[3])))
     return tuple(signals)
 
 

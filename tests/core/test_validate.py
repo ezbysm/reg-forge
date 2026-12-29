@@ -1,3 +1,6 @@
+from itertools import product
+from time import perf_counter
+
 import pytest
 from helpers import ERRORS, SMALL, fields_ip
 
@@ -16,7 +19,7 @@ def test_rule_table_matches_the_spec():
     spec = (SMALL.parents[3] / "regforge-tui-spec.html").read_text(encoding="utf-8")
     part = spec[spec.index('id="s10-2"') : spec.index('id="s10-3"')]
     table = re.findall(r"<tr>\s*<td>(?:<[^>]+>)?([EW]-[A-Z0-9-]+)", part)
-    assert len(table) == 35
+    assert len(table) == 38
     assert set(RULES) == set(table)
 
 
@@ -207,7 +210,8 @@ def test_numbered_fields_of_several_bits_form_an_array():
     assert ids(project) == []
     group = groups_of(project.maps["m"])["tx"]
     assert (group.element, group.width) == (3, 6)
-    assert [n for (n,), *_ in group.bits()] == [0, 1, 2, 3, 4, 5]
+    assert group.shape == (2, 3)
+    assert [at for at, *_ in group.choices()[()]] == [0, 1, 2, 3, 4, 5]
 
 
 def test_one_bit_numbered_fields_are_still_slices():
@@ -226,16 +230,99 @@ def test_one_bit_numbered_fields_are_still_slices():
         ([("t[0:0]", "2:0")], [("E-SLICE-WIDTH", "m/R.t[0:0]", "구간과 비트 폭 다름")]),
         ([("t[7:0]", "7:0"), ("t[8]", "10:8")],
          [("E-SLICE-WIDTH", "m/R.t[8]", "구간과 비트 폭 다름")]),
-        ([("t[0][2:0]", "2:0")], [("E-ARR-NOMUX", "m/R.t[0][2:0]", "선택 신호 부족")]),
+        ([("t[0][0]", "2:0"), ("t[1][1]", "5:3")],
+         [("E-SLICE-GAP", "m/R.t[0][0]", "배열 번호 빠짐 t[0][1] 외 1")]),
+        ([("t[0][1:0]", "1:0"), ("t[1][3:0]", "7:4")],
+         [("E-SLICE-GAP", "m/R.t[0][1:0]", "구간 빈틈 t[0][3:2]")]),
+        ([("t[0][0][1:0]", "1:0"), ("t[1][1:0]", "3:2"), ("t[0][1][1:0]", "5:4")],
+         [("E-GROUP-DIFF", "m/R.t[0][0][1:0]", "대괄호 수 다름 t[1][1:0]")]),
     ],
 )  # fmt: skip
 def test_mistakes_in_a_numbered_array(members, expected):
     assert [(i.id, i.path, i.message) for i in validate(gear(*members)).all] == expected
 
 
-def test_a_mux_still_needs_the_bit_range_in_the_name():
-    project = gear(("t[0]", "2:0"), ("t[1]", "5:3"), attrs='{ MUX: "port: s[0:0]" }')
-    assert ids(project) == ["E-SLICE-WIDTH"] * 2
+SHAPES = [
+    # (번호들의 크기, 구간, 폭, 선택 신호 폭들) → 출력 포트의 모양
+    ((2,), "", 3, (), (2, 3)),
+    ((2, 3), "", 3, (), (2, 3, 3)),
+    ((2, 3), "[2:0]", 3, (), (2, 3, 3)),
+    ((2, 2, 2), "", 2, (), (2, 2, 2, 2)),
+    ((2, 3), "", 1, (), (2, 3)),
+    ((2, 2, 3), "", 1, (), (2, 2, 3)),
+    ((2, 3), "[2:0]", 3, (1,), (3, 3)),
+    ((2, 3), "", 3, (1,), (3, 3)),
+    ((2, 3), "", 3, (1, 2), (3,)),
+    ((2, 2, 2), "", 3, (1,), (2, 2, 3)),
+    ((2, 2, 3), "", 1, (1,), (2, 3)),
+    ((2, 2, 3), "", 1, (1, 1), (3,)),
+    ((2, 2, 3), "", 1, (1, 1, 2), ()),
+]
+
+
+def shaped(sizes, tail, width, selectors, attrs=""):
+    names = ["t" + "".join(f"[{i}]" for i in n) + tail for n in product(*map(range, sizes))]
+    if selectors:
+        attrs += (
+            'MUX: "port: ' + ", ".join(f"s{i}[{w - 1}:0]" for i, w in enumerate(selectors)) + '"'
+        )
+    return gear(*((n, f"{i * width + width - 1}:{i * width}") for i, n in enumerate(names)),
+                attrs=f"{{ {attrs} }}")  # fmt: skip
+
+
+@pytest.mark.parametrize("case", SHAPES, ids=str)
+def test_numbers_left_by_the_mux_are_port_dimensions(case):
+    project = shaped(*case[:4])
+    assert ids(project) == []
+    assert groups_of(project.maps["m"])["t"].shape == case[4]
+
+
+def test_a_mux_reports_missing_rows_of_the_output():
+    def missing(*skip):
+        names = [(a, b) for a in range(3) for b in range(3) if (a, b) not in skip]
+        return gear(*((f"t[{a}][{b}]", f"{a * 9 + b * 3 + 2}:{a * 9 + b * 3}") for a, b in names),
+                    attrs='{ MUX: "port: s[1:0]" }')  # fmt: skip
+
+    assert [(i.id, i.message) for i in validate(missing((1, 2))).all] == [
+        ("E-MUX-GAP", "배열 번호 빠짐 t[1][2]")
+    ]
+    assert ids(missing((1, 0), (1, 1), (1, 2))) == []  # 고르는 번호는 통째로 비어도 된다
+
+
+def test_selector_mistakes_are_found_before_generating():
+    narrow = shaped((3, 2), "[2:0]", 3, (1, 1))
+    assert [(i.id, i.path, i.message) for i in validate(narrow).all] == [
+        ("E-MUX-WIDTH", "m/R.t[0][0][2:0]", "선택 신호 폭 부족 · s0는 2비트 이상")
+    ]
+    twice = gear(*((f"t[{a}][{b}]", f"{a * 6 + b * 3 + 2}:{a * 6 + b * 3}")
+                   for a in range(2) for b in range(2)),
+                 attrs='{ MUX: "port: s[0:0], s[0:0]" }')  # fmt: skip
+    assert [(i.id, i.message) for i in validate(twice).all] == [
+        ("E-MUX-DUP", "같은 선택 신호 반복 s")
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["k[99999999:0]", "t[0][99999999:0]", "t[99999999][0]", "t[99999999]"]
+)
+@pytest.mark.parametrize("attrs", ["{}", '{ MUX: "port: s[1:0]" }'])
+def test_a_huge_number_in_a_name_does_not_stall(name, attrs):
+    begin = perf_counter()
+    assert validate(gear((name, "2:0"), attrs=attrs)).errors
+    assert perf_counter() - begin < 0.5
+
+
+def test_a_reference_to_a_whole_array_uses_its_full_width():
+    def seen(bits):
+        attrs = '{ OVR_EN: "port: e", OVR_VAL: "field: t" }'
+        names = enumerate(product(range(2), range(2)))
+        return fields_ip(
+            *(f'"t[{a}][{b}]": {{ bits: "{n * 2 + 1}:{n * 2}", sw: RW }}' for n, (a, b) in names),
+            f'S: {{ bits: "{bits}", sw: RW, attrs: {attrs} }}',
+        )
+
+    assert ids(seen("23:16")) == []
+    assert ids(seen("22:16")) == ["E-OVR-WIDTH"]
 
 
 def test_an_array_is_overridden_and_referenced_as_a_whole():
@@ -249,3 +336,61 @@ def test_members_of_an_array_share_their_port():
     lines = [f'"t[{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, attrs: {{ OUT: "port: {p}" }} }}'
              for n, p in enumerate("ab")]  # fmt: skip
     assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]
+
+
+# ---- 배열로 적은 선택 신호 ------------------------------------------------
+def lanes(*muxes):
+    """MUX마다 1비트 필드 두 개짜리 배열 l0, l1, … 을 하나씩 만든다."""
+    return fields_ip(*(
+        f'"l{i}[{n}]": {{ bits: "{i * 2 + n}", sw: RW, attrs: {{ MUX: "port: {mux}" }} }}'
+        for i, mux in enumerate(muxes)
+        for n in range(2)
+    ))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "muxes",
+    [
+        ("s[0][2:0]", "s[1][2:0]"),
+        ("s[1][2:0]", "s[0][2:0]", "s[1][2:0]"),  # 순서는 상관없고 함께 써도 된다
+        ("s[0][0][1:0]", "s[0][1][1:0]", "s[1][0][1:0]", "s[1][1][1:0]"),
+        ("s[1:0]", "s[1:0]"),
+        ("s[0][0:0]",),
+    ],
+)
+def test_selectors_may_be_elements_of_one_port(muxes):
+    assert ids(lanes(*muxes)) == []
+
+
+@pytest.mark.parametrize(
+    ("muxes", "path", "message"),
+    [
+        (("s[0][2:0]", "s[2][2:0]"), "l0[0]", "선택 신호 빠짐 s[1]"),
+        (("s[1][2:0]",), "l0[0]", "선택 신호 빠짐 s[0]"),
+        (("s[0][0][1:0]", "s[1][1][1:0]"), "l0[0]", "선택 신호 빠짐 s[0][1] 외 1"),
+        (("s[0][2:0]", "s[1][1:0]"), "l1[0]", "선택 신호 모양 다름 s[1][1:0] · 앞은 s[0][2:0]"),
+        (("s[0][2:0]", "s[2:0]"), "l1[0]", "선택 신호 모양 다름 s[2:0] · 앞은 s[0][2:0]"),
+        (("s[1:0]", "s[2:0]"), "l1[0]", "선택 신호 모양 다름 s[2:0] · 앞은 s[1:0]"),
+        (("s[99999999][2:0]",), "l0[0]", "선택 신호 빠짐 s[0] 외 99999998"),
+    ],
+)
+def test_selector_arrays_must_be_complete_and_even(muxes, path, message):
+    found = [(i.id, i.path, i.message) for i in validate(lanes(*muxes)).all]
+    assert found == [("E-MUX-PORT", f"m/R.{path}", message)]
+
+
+def test_one_mux_may_use_two_elements_but_not_one_twice():
+    def grid(mux):
+        names = enumerate(product(range(2), range(3)))
+        return gear(*((f"t[{a}][{b}]", f"{n * 2 + 1}:{n * 2}") for n, (a, b) in names),
+                    attrs=f'{{ MUX: "port: {mux}" }}')  # fmt: skip
+
+    assert ids(grid("s[0][1:0], s[1][1:0]")) == []
+    assert ids(grid("s[0][1:0], s[0][1:0]")) == ["E-MUX-DUP"]
+    assert [(i.id, i.message) for i in validate(grid("s[0][0:0], s[1][0:0]")).all] == [
+        ("E-MUX-WIDTH", "선택 신호 폭 부족 · s[1]는 2비트 이상")
+    ]
+
+
+def test_a_mistyped_mux_does_not_make_the_other_elements_look_missing():
+    assert set(ids(lanes("s[1][2:0]", "s[0][2:0"))) == {"E-VALUE-FORMAT"}

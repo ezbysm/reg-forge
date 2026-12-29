@@ -9,4 +9,4 @@ maps:
       R:
         offset: 0x000
         fields:
-          "t[0][3:0]": { bits: "3:0", sw: RW }
+          "t[0]": { bits: "0", sw: RW, attrs: { MUX: "port: a[0:0], b[0:0], c[0:0]" } }
