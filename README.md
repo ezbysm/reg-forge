@@ -19,17 +19,71 @@
 
 ## 설치
 
-Python 3.11 이상과 git이 필요합니다. `python3 --version`으로 확인하세요. macOS에 기본으로 들어 있는 `python3`는 버전이 낮을 수 있습니다.
+Python 3.11 이상이 필요합니다. `python3 --version`으로 확인하세요. macOS에 기본으로 들어 있는 `python3`는 버전이 낮을 수 있습니다. 아래 명령은 macOS와 Linux 기준입니다.
+
+이미 쓰는 가상환경이 있으면 그 환경을 켜고 2번의 명령을 `pip install ...`로 실행하면 끝입니다. 1번과 3번은 건너뜁니다.
+
+### 1. 전용 환경 만들기
 
 ```bash
-git clone https://github.com/ezbysm/reg-forge.git
-cd reg-forge
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
+python3 -m venv ~/.local/share/regforge
 ```
 
-설치가 끝나면 `regforge` 명령을 쓸 수 있습니다. 새 터미널을 열었을 때는 `source .venv/bin/activate`를 다시 실행하세요. 업데이트할 때는 폴더에서 `git pull`을 하고 `pip install -e .`를 다시 실행하면 됩니다.
+### 2. 설치하기
+
+세 방법 중 하나만 고릅니다. 필요한 패키지를 함께 받으므로 모두 인터넷 연결이 필요합니다.
+
+**git으로 설치**
+
+```bash
+~/.local/share/regforge/bin/pip install git+https://github.com/ezbysm/reg-forge.git
+```
+
+**git 없이 주소로 설치**
+
+```bash
+~/.local/share/regforge/bin/pip install https://github.com/ezbysm/reg-forge/archive/refs/heads/main.zip
+```
+
+**직접 내려받아 설치**
+
+1. [ZIP 파일](https://github.com/ezbysm/reg-forge/archive/refs/heads/main.zip)을 내려받습니다. 저장소 화면의 **Code → Download ZIP**과 같습니다.
+2. 압축을 풉니다. `reg-forge-main` 폴더가 생깁니다.
+3. 그 폴더로 설치합니다. 다른 곳에 풀었으면 경로를 바꾸세요.
+
+```bash
+~/.local/share/regforge/bin/pip install ~/Downloads/reg-forge-main
+```
+
+설치가 끝나면 ZIP 파일과 폴더는 지워도 됩니다.
+
+### 3. 명령 등록하기
+
+```bash
+mkdir -p ~/.local/bin
+ln -s ~/.local/share/regforge/bin/regforge ~/.local/bin/regforge
+```
+
+이제 어느 폴더에서든 `regforge`를 쓸 수 있습니다. 명령을 찾지 못한다고 나오면 `~/.zshrc`나 `~/.bashrc`에 다음 줄을 넣고 터미널을 새로 여세요.
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### 업데이트와 삭제
+
+업데이트할 때는 2번에서 쓴 명령에 `--force-reinstall`을 붙여 다시 실행합니다. 직접 내려받았다면 ZIP 파일을 새로 받아 풀고 나서 실행하세요. `--upgrade`로는 새 코드가 들어오지 않을 수 있습니다.
+
+```bash
+~/.local/share/regforge/bin/pip install --force-reinstall git+https://github.com/ezbysm/reg-forge.git
+```
+
+삭제할 때는 명령과 전용 환경을 지웁니다. 만든 레지스터 맵 파일은 그대로 남습니다.
+
+```bash
+rm ~/.local/bin/regforge
+rm -r ~/.local/share/regforge
+```
 
 ## 시작하기
 
@@ -55,10 +109,11 @@ UART 맵 하나를 만들어 저장해 보겠습니다. `:`로 시작하는 것�
 regforge my_ip.reg.yaml
 ```
 
-큰 예제가 필요하면 저장소에 있는 임의의 CSV로 IP 파일을 만들어 볼 수 있습니다.
+큰 예제가 필요하면 저장소에 있는 임의의 CSV를 받아 IP 파일을 만들어 볼 수 있습니다.
 
 ```bash
-regforge import samples/random_10000.csv --out random.reg.yaml --base 0x40000000
+curl -LO https://raw.githubusercontent.com/ezbysm/reg-forge/main/samples/random_10000.csv
+regforge import random_10000.csv --out random.reg.yaml --base 0x40000000
 regforge random.reg.yaml
 ```
 
@@ -202,7 +257,13 @@ regforge gen peri.reg.yaml
 
 ## 개발
 
+고친 코드가 바로 반영되도록 저장소를 받아 `-e`로 설치합니다.
+
 ```bash
+git clone https://github.com/ezbysm/reg-forge.git
+cd reg-forge
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e '.[dev]'
 pytest -q -n 4
 ruff check regforge tests
