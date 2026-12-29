@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from regforge.core.io_table import TableError, flat_rows, legacy_rows
+from regforge.core.io_table import TableError, legacy_rows, sheet_rows
 from regforge.core.model import Project
 from regforge.core.project import write_atomically
 from regforge.core.validate import validate
@@ -41,6 +41,13 @@ def legacy_mapping(project: Project) -> Path | None:
     return None
 
 
+def _sheet(project: Project, *_: Any) -> str:
+    try:
+        return csv_text(sheet_rows(project))
+    except TableError as e:
+        raise GenError(f"csv · {e}") from None
+
+
 def _legacy(project: Project, output: dict[str, Any], _: Path | None) -> str:
     if not output.get("mapping"):
         raise GenError("outputs csv_legacy: mapping 없음")
@@ -54,7 +61,7 @@ _PER_MAP: dict[str, Callable] = {"c_header": c_header, "sv_regblock": sv_regbloc
 _PER_IP: dict[str, Callable] = {
     "c_header": lambda p, _, t: base_header(p, t),
     "uvm_ral": lambda p, _, t: uvm_ral(p, t),
-    "csv": lambda p, _, t: csv_text(flat_rows(p)),
+    "csv": _sheet,
     "csv_legacy": _legacy,
 }
 KINDS = sorted({*_PER_MAP, *_PER_IP})

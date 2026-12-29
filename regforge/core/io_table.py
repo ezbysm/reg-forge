@@ -324,13 +324,11 @@ def _user_labels(project: Project) -> dict[str, str]:
     return labels | {k: k for k in sorted(used - set(labels))}
 
 
-def instances_without_map(project: Project) -> list[str]:
-    """없는 맵을 가리키는 인스턴스. 하나라도 있으면 시트로 펼칠 수 없다."""
-    return [i.name for i in project.top.instances if i.map not in project.maps]
-
-
-def export_sheet(project: Project, path: str | Path) -> None:
-    """인스턴스(배열은 요소)마다 addressmap 하나로 펼친 시트를 쓴다."""
+def sheet_rows(project: Project) -> list[list[str]]:
+    """인스턴스(배열은 요소)마다 addressmap 하나로 펼친 시트. 열은 포맷의 라벨 그대로다."""
+    missing = [i.name for i in project.top.instances if i.map not in project.maps]
+    if missing:
+        raise TableError([f"없는 맵을 가리키는 인스턴스: {', '.join(missing)}"])
     users = _user_labels(project)
     header = [*SHEET_ORDER, *users.values()]
     rows = [header]
@@ -373,27 +371,11 @@ def export_sheet(project: Project, path: str | Path) -> None:
     for regmap in project.maps.values():
         if regmap.name not in placed:
             add_map(regmap.name, None, regmap, {})
-    write_rows(path, rows)
-
-
-# ==== 평탄한 CSV ==========================================================
-def flat_rows(project: Project) -> list[list[str]]:
-    """인스턴스를 모두 펼친 표. 필드 하나가 한 줄이다. 포맷에 있는 열은 그 라벨을 쓴다."""
-    rows = [["path", "address", "register", "field",
-             "Position", "Type", "Access", "Reset Value", "Description"]]  # fmt: skip
-    for inst in sorted(project.top.instances, key=lambda i: i.offset):
-        for n in range(inst.dim):
-            path = f"{inst.name}[{n}]" if inst.dim > 1 else inst.name
-            for reg in sorted(project.maps[inst.map].registers, key=lambda r: r.offset):
-                head = [path, f"0x{project.address(inst, reg, n):08X}", reg.name]
-                if not reg.fields:
-                    rows.append([*head, "", "", "", "", "", reg.description])
-                for f in reg.fields:
-                    reset = "" if f.reset is None else f"0x{f.reset:X}"
-                    rows.append(
-                        [*head, f.name, cells.bits_text(f), f.type, f.sw, reset, f.description]
-                    )
     return rows
+
+
+def export_sheet(project: Project, path: str | Path) -> None:
+    write_rows(path, sheet_rows(project))
 
 
 # ==== 형식이 다른 기존 표(매핑 파일) ======================================

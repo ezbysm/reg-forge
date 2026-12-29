@@ -281,24 +281,6 @@ def test_unlisted_columns_need_the_wildcard(tmp_path):
     assert result.project.maps["uart_map"].registers[0].attrs == {"Owner": "kim"}
 
 
-def test_flat_csv(tmp_path):
-    rows = io_table.flat_rows(projects.load(SMALL))
-    assert rows[0] == [
-        "path",
-        "address",
-        "register",
-        "field",
-        "Position",
-        "Type",
-        "Access",
-        "Reset Value",
-        "Description",
-    ]
-    assert rows[1] == ["uart0", "0x40010000", "CTRL", "EN", "0", "configuration", "RW", "0x1",
-                       "블록 활성"]  # fmt: skip
-    assert any(r[:4] == ["dma_ch[3]", "0x40020100", "CFG", "EN"] for r in rows)
-
-
 def test_a_broken_quote_is_reported_as_a_table_problem(tmp_path):
     path = tmp_path / "a.csv"
     path.write_text('Identifier,Type\n"x,register\n' + "y,register\n" * 20_000, encoding="utf-8")
@@ -319,6 +301,14 @@ def test_exported_labels_are_exactly_those_of_the_reference(tmp_path):
     io_table.export_sheet(projects.load(SMALL), out)
     assert len(labels_in_the_reference()) == 17
     assert io_table.read_rows(out)[0] == labels_in_the_reference()
+
+
+def test_an_instance_without_a_map_cannot_be_exported(tmp_path):
+    project = projects.load(SMALL)
+    project.top.instances[0].map = "gone"
+    with pytest.raises(TableError, match="없는 맵을 가리키는 인스턴스: uart0"):
+        io_table.export_sheet(project, tmp_path / "o.csv")
+    assert not (tmp_path / "o.csv").exists()
 
 
 @pytest.mark.parametrize(

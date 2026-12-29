@@ -61,7 +61,7 @@ async def test_preview_panels(running):
     async with running() as d:
         await edit(d)
         for command, expected in [
-            ("diff", "uart_map · CTRL"), ("w?", "ip: soc_top"), ("csv", "path,address,register"),
+            ("diff", "uart_map · CTRL"), ("w?", "ip: soc_top"), ("csv", "Identifier,Type,Offset"),
             ("gen", "#define UART_CTRL_OFFSET"), ("problems", "E-REG-DUP-ADDR"),
         ]:  # fmt: skip
             await d.command(command)

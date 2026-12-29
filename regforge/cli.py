@@ -141,13 +141,11 @@ def cmd_export(args: argparse.Namespace) -> int:
 
     try:
         project = projects.load(args.file, args.config)
-        if args.kind == "sheet":
-            missing = io_table.instances_without_map(project)
-            if missing:
-                return _fail(f"{args.file} · 없는 맵을 가리키는 인스턴스: {', '.join(missing)}")
-            io_table.export_sheet(project, args.out)
-        elif args.kind == "csv":
-            io_table.write_rows(args.out, io_table.flat_rows(project))
+        if args.kind != "csv_legacy":
+            try:
+                io_table.export_sheet(project, args.out)
+            except io_table.TableError as e:
+                return _fail(f"{args.file} · {e}")
         else:
             mapping = args.map or gen.legacy_mapping(project)
             if mapping is None:

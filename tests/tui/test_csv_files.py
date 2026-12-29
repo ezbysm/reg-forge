@@ -194,3 +194,16 @@ async def test_tab_completes_the_command_but_not_the_file(running):
     async with running() as d:
         assert commands.complete(d.app, "exp") == "export"
         assert commands.complete(d.app, "import o") == "import o"
+
+
+async def test_preview_shows_exactly_what_export_writes(running, folder):
+    async with running() as d:
+        await edit(d)
+        await d.command("export out.csv")
+        await d.command("csv")
+        shown = d.app.screen.text_lines
+        assert shown == (folder / "out.csv").read_text(encoding="utf-8").splitlines()
+        await d.press("<esc>")
+        d.session.project.top.instances[0].map = "gone"
+        await d.command("csv")
+        assert "없는 맵" in d.message and len(d.app.screen_stack) == 1

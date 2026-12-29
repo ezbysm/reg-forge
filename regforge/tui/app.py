@@ -1093,16 +1093,14 @@ class RegForgeApp(App, inherit_bindings=False):
 
     def export_csv(self, file: str, force: bool = False) -> None:
         project, out = self.session.project, self._beside_ip(file)
-        if missing := io_table.instances_without_map(project):
-            self.say(f"내보내지 못함 · 없는 맵을 가리킴: {', '.join(missing)}", "error")
-            return
         if out.exists() and not force:
             self.say(f"{out.name} · 이미 있는 파일 · :export! 로 덮어쓰기", "error")
             return
         try:
             io_table.export_sheet(project, out)
-        except OSError as e:
-            self.say(f"{out.name} · 내보내지 못함 · {e.strerror or e}", "error")
+        except (io_table.TableError, OSError) as e:
+            reason = getattr(e, "strerror", None) or e
+            self.say(f"{out.name} · 내보내지 못함 · {reason}", "error")
             return
         self.say(f"{out.name} · 내보냄 · 맵 {len(project.maps)}")
 
@@ -1166,7 +1164,12 @@ class RegForgeApp(App, inherit_bindings=False):
                  f"생성 1개 · {paths[0].name}")  # fmt: skip
 
     def show_csv(self) -> None:
-        text = gen.csv_text(io_table.flat_rows(self.session.project))
+        """:export로 쓸 내용을 그대로 보여 준다."""
+        try:
+            text = gen.csv_text(io_table.sheet_rows(self.session.project))
+        except io_table.TableError as e:
+            self.say(str(e), "error")
+            return
         self.push_screen(ListScreen("CSV 미리보기", text.splitlines()))
 
     def show_diff(self) -> None:

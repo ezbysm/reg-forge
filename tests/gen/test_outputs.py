@@ -134,3 +134,22 @@ def test_failed_import_lists_the_problems_and_writes_nothing(tmp_path, capsys):
     assert cli.main(["import", str(sheet), "--out", str(tmp_path / "o.reg.yaml")]) == 1
     err = capsys.readouterr().err
     assert "2행" in err and "3행" in err and not (tmp_path / "o.reg.yaml").exists()
+
+
+def test_every_csv_uses_the_same_reference_columns(ip_file, tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    assert cli.main(["export", "sheet", str(ip_file), str(a)]) == 0
+    assert cli.main(["export", "csv", str(ip_file), str(b)]) == 0
+    (tmp_path / "regforge.yaml").write_text("outputs: [{ kind: csv, out: c.csv }]\n")
+    generate(projects.load(ip_file))
+    assert a.read_bytes() == b.read_bytes() == (tmp_path / "c.csv").read_bytes()
+
+
+def test_export_csv_names_the_instance_without_a_map(ip_file, tmp_path, capsys):
+    text = ip_file.read_text(encoding="utf-8").replace(
+        "uart0: { map: uart_map", "uart0: { map: gone"
+    )
+    ip_file.write_text(text, encoding="utf-8")
+    assert cli.main(["export", "csv", str(ip_file), str(tmp_path / "a.csv")]) == 1
+    err = capsys.readouterr().err
+    assert ip_file.name in err and "없는 맵을 가리키는 인스턴스: uart0" in err
