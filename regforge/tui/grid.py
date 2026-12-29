@@ -127,7 +127,9 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
         style, prefix = self._style(row, key, shown), ""
         text = shown.text
         if key == "NAME":
-            mark = "▾ " if app.is_open(n) else "▸ " if has_children(row) else "  "
+            mark = (
+                "▾ " if app.is_open(n) else "▸ " if has_children(app.session.project, row) else "  "
+            )
             prefix = "  " * row.depth + mark
         style = back + style
         if (preview := app.preview.get((n, key))) is not None:

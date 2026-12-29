@@ -32,7 +32,7 @@ def target(project: Project, row: Row, key: str) -> Any:
     if row.level not in attr.levels or (key == "TYPE" and row.kind != "field"):
         return None
     if row.level == "I":
-        if key in _OF_MAP:
+        if key in _OF_MAP or (row.kind == "map" and key == "NAME"):
             return row.map
         return None if row.kind == "elem" else row.inst
     return row.reg if row.kind == "reg" else row.field
@@ -126,6 +126,8 @@ def _is_unknown(project: Project, row: Row, key: str) -> bool:
     if key == "ADDR":
         if row.kind == "top":
             return "OFF" in top.bad
+        if inst is None:  # 배치하지 않은 맵
+            return True
         in_array = inst.dim > 1 and ("STRIDE" in inst.bad or bool(row.map and row.map.bad))
         return "OFF" in top.bad or "OFF" in inst.bad or in_array or bool(reg and reg.bad)
     if row.kind == "elem" and key in ("OFF", "STRIDE"):
@@ -201,7 +203,7 @@ def _short(issue: Issue) -> str:
 
 
 def own_issues(context: Context, row: Row) -> list[Issue]:
-    obj = row.field or row.reg or row.inst or context.project.top
+    obj = row.obj or context.project.top
     return context.issues.of(obj) if row.kind != "elem" else []
 
 
@@ -219,7 +221,8 @@ def check_text(context: Context, row: Row) -> str:
     if row.kind == "top":
         return f"E {issues.errors} · W {issues.warnings}"
     own = own_issues(context, row)
-    if own:
+    inside = issues.in_map(row.map.name) if row.kind == "map" else 0
+    if own and not (inside and all(i.level != "error" for i in own)):
         return _short(min(own, key=lambda i: i.level != "error"))
     if row.kind == "reg":
         inner = [i for f in row.reg.fields for i in issues.of(f)]

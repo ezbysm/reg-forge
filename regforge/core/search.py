@@ -42,8 +42,7 @@ class Pattern:
 def search_text(context: cells.Context, row: Row, key: str) -> str:
     """찾기 대상 글자. NAME은 이름만 본다."""
     if key == "NAME":
-        obj = row.field or row.reg or row.inst or context.project.top
-        return obj.name
+        return (row.obj or context.project.top).name
     return cells.cell(context, row, key).text
 
 

@@ -9,7 +9,7 @@ from typing import Any
 
 from .model import Project
 from .ops import REPEATABLE, ROW_OPS, OpResult, Selection, fail
-from .tree import Matcher, Row, all_open, ancestors, build_rows, instance_keys
+from .tree import Matcher, Row, all_open, ancestors, build_rows, instance_keys, unplaced_maps
 from .validate import Issue, Issues, validate
 
 
@@ -34,12 +34,18 @@ class Session:
         old = self.rows[self.cursor] if self.rows else None
         self.rows = build_rows(self.project, self.opened, self.matcher)
         if old is not None:
-            place = (old.kind, id(old.inst), old.index, id(old.reg), id(old.field))
+            place = self._place(old)
             for n, row in enumerate(self.rows):
-                if (row.kind, id(row.inst), row.index, id(row.reg), id(row.field)) == place:
+                if self._place(row) == place:
                     self.cursor = n
                     return
         self.cursor = min(self.cursor, len(self.rows) - 1)
+
+    @staticmethod
+    def _place(row: Row) -> tuple:
+        """행이 어느 객체의 자리인지. 이름이 바뀌어도 같다."""
+        owner = row.inst or row.map
+        return row.kind, id(owner), row.index, id(row.reg), id(row.field)
 
     def all_rows(self) -> list[Row]:
         """접기와 상관없이 모두 펼친 행 목록. 필터가 있으면 그 안에서만."""
@@ -115,8 +121,8 @@ class Session:
             if row.kind == "elem":
                 own = []
             else:
-                own = self.issues.of(row.field or row.reg or row.inst or self.project.top)
-                if row.level == "I" and row.map:
+                own = self.issues.of(row.obj or self.project.top)
+                if row.inst and row.level == "I" and row.map:
                     own = own + self.issues.of(row.map)
             for issue in own:
                 if self.project.config.jump_each_instance or id(issue) not in seen:
@@ -151,7 +157,7 @@ class Session:
     # ---- 연산 ----
     def apply(self, operation: Callable[..., OpResult], *args: Any) -> OpResult:
         """연산을 실행하고 검사와 행 목록을 맞춘다."""
-        keys = self._instance_keys()
+        keys = self._keys()
         result = operation(self.project, *args)
         if operation in REPEATABLE and result.ok:
             cols = [] if operation in ROW_OPS else args[0].cols
@@ -177,18 +183,20 @@ class Session:
         return self._travel(self.project.history.redo, "다시 실행", "다시 실행할 변경이 없음")
 
     def _travel(self, move: Callable, verb: str, nothing: str) -> OpResult:
-        keys = self._instance_keys()
+        keys = self._keys()
         record = move()
         if record is None:
             return fail(nothing)
         self._refresh(record.maps, keys)
         return OpResult(1, 0, f"{verb}: {record.label}", touched_maps=record.maps)
 
-    def _instance_keys(self) -> dict[int, str]:
-        return {inst.uid: key for key, inst in instance_keys(self.project)}
+    def _keys(self) -> dict[int, str]:
+        """최상위 바로 아래 행들의 키. 객체의 id()로 찾는다."""
+        rows = [*instance_keys(self.project), *unplaced_maps(self.project)]
+        return {id(obj): key for key, obj in rows}
 
     def _refresh(self, maps: set[str], old_keys: dict[int, str]) -> None:
-        moved = {old_keys.get(uid, key): key for uid, key in self._instance_keys().items()}
+        moved = {old_keys.get(place, key): key for place, key in self._keys().items()}
         if any(old != new for old, new in moved.items()):
             self.opened = {self._moved(key, moved) for key in self.opened}
         self.issues = validate(self.project, self.issues, maps)
@@ -196,7 +204,7 @@ class Session:
 
     @staticmethod
     def _moved(key: str, moved: dict[str, str]) -> str:
-        """인스턴스 이름이 바뀌어도 접기 상태를 유지한다."""
+        """인스턴스나 맵의 이름이 바뀌어도 접기 상태를 유지한다."""
         head = re.match(r"[^\[#]*", key)[0]  # 배열 번호와 레지스터를 뺀 인스턴스의 키
         return moved.get(head, head) + key[len(head) :]
 

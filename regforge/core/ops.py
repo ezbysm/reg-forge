@@ -143,7 +143,10 @@ def set_cell(project: Project, tx: Transaction, row: Row, key: str, text: str) -
     match key:
         case "NAME":
             check_name(project, row, obj, text)
-            put("name", text)
+            if isinstance(obj, RegMap):
+                _rename_map(project, tx, obj, text)
+            else:
+                put("name", text)
         case "TITLE":
             put("title", text)
         case "DESC":
@@ -244,7 +247,10 @@ def check_name(project: Project, row: Row, obj: Any, name: str) -> None:
     else:
         if not IDENT.fullmatch(name):
             raise CellError(f"이름 형식 오류 {name}")
-        siblings = row.map.registers if isinstance(obj, Register) else project.top.instances
+        if isinstance(obj, RegMap):
+            siblings = [project.top, *project.maps.values()]
+        else:
+            siblings = row.map.registers if isinstance(obj, Register) else project.top.instances
     is_free = isinstance(obj, Field) and name == RESERVED
     if not is_free and any(o.name == name for o in siblings if o is not obj):
         raise CellError(f"이름 중복 {name}")
@@ -299,13 +305,15 @@ def _split(rows: list[Row]) -> tuple[list, list, list, int]:
     taken = {id(reg) for _, reg in registers}
     loose = [r for r in rows if r.kind == "field" and id(r.inst) not in whole]
     fields = _unique([r for r in loose if id(r.reg) not in taken], lambda r: r.field)
-    skipped = sum(r.kind in ("top", "elem") for r in rows)
+    skipped = sum(r.kind in ("top", "elem", "map") for r in rows)
     return registers, fields, instances, skipped
 
 
 def op_delete(project: Project, rows: list[Row]) -> OpResult:
-    registers, fields, instances, skipped = _split(rows)
-    if not (registers or fields or instances):
+    maps = [r.map for r in rows if r.kind == "map"]  # 배치하지 않은 맵은 정의를 지운다
+    gone_maps = {id(m) for m in maps}
+    registers, fields, instances, skipped = _split([r for r in rows if id(r.map) not in gone_maps])
+    if not (registers or fields or instances or maps):
         return fail("삭제할 수 없는 행", skipped)
     visible = {id(r.reg) for r in rows if r.kind == "field"}
     with project.history.record("삭제") as tx:
@@ -319,6 +327,9 @@ def op_delete(project: Project, rows: list[Row]) -> OpResult:
             gone = {id(i) for _, i in instances}
             tx.touch(project.top)
             project.top.instances = [i for i in project.top.instances if id(i) not in gone]
+        if maps:
+            tx.touch(project)
+            project.maps = {n: m for n, m in project.maps.items() if id(m) not in gone_maps}
         folded = sum(len(reg.fields) for _, reg in registers if id(reg) not in visible)
         parts = []
         if registers:
@@ -327,8 +338,9 @@ def op_delete(project: Project, rows: list[Row]) -> OpResult:
             )
         parts += [f"필드 {len(fields)}"] if fields else []
         parts += [f"인스턴스 {len(instances)}"] if instances else []
+        parts += [f"맵 {len(maps)}"] if maps else []
         parts += [f"건너뜀 {skipped}"] if skipped else []
-        count = len(registers) + len(fields) + len(instances)
+        count = len(registers) + len(fields) + len(instances) + len(maps)
         return done(project, tx, count, skipped, "삭제: " + " · ".join(parts))
 
 
@@ -640,6 +652,19 @@ def op_newmap(project: Project, name: str, size: int) -> OpResult:
     return OpResult(1, 0, f"맵 추가 {name} · :inst {name} 이름 으로 배치")
 
 
+def _rename_map(project: Project, tx: Transaction, regmap: RegMap, name: str) -> None:
+    """맵의 이름과 그 맵을 쓰는 인스턴스의 참조를 함께 바꾼다. 맵의 순서는 그대로다."""
+    old = regmap.name
+    tx.touch(project)
+    tx.touch(regmap, name)
+    regmap.name = name
+    project.maps = {m.name: m for m in project.maps.values()}
+    for inst in project.top.instances:
+        if inst.map == old:
+            tx.touch(inst)
+            inst.map = name
+
+
 def op_rename_map(project: Project, row: Row, name: str) -> OpResult:
     """맵 정의의 이름을 바꾼다. 그 맵을 쓰는 인스턴스도 함께 바꾼다."""
     regmap = row.map
@@ -651,14 +676,7 @@ def op_rename_map(project: Project, row: Row, name: str) -> OpResult:
         return fail(f"이름 중복 {name}")
     old = regmap.name
     with project.history.record(f"맵 이름 {name}") as tx:
-        tx.touch(project)
-        tx.touch(regmap, name)
-        regmap.name = name
-        project.maps = {m.name: m for m in project.maps.values()}
-        for inst in project.top.instances:
-            if inst.map == old:
-                tx.touch(inst)
-                inst.map = name
+        _rename_map(project, tx, regmap, name)
         return OpResult(1, 0, f"맵 이름 {old} → {name}", touched_maps=set(tx.maps))
 
 
@@ -668,8 +686,9 @@ def op_drop_keys(project: Project, rows: list[Row]) -> OpResult:
     count = 0
     with project.history.record("쓸 수 없는 키 지우기") as tx:
         for row in rows:
-            own = row.field or row.reg
-            for obj in [own] if own else [row.inst or project.top, row.map]:
+            own = row.field or row.reg or (project.top if row.kind == "top" else row.inst)
+            inside = row.map if row.level == "I" else None
+            for obj in (own, inside):
                 if obj is not None and obj.extra:
                     tx.touch(obj, None if isinstance(obj, Instance | Top) else row.map.name)
                     count += len(obj.extra)

@@ -42,7 +42,7 @@ class Query:
             condition.prepare()
 
     def match(
-        self, inst: Instance, index: int, parent: str, regmap: RegMap, reg: Register
+        self, inst: Instance | None, index: int, parent: str, regmap: RegMap, reg: Register
     ) -> tuple[bool, list[Field] | None]:
         row = Row(parent, "reg", 0, inst, index, regmap, reg)
         whole, alive = True, [True] * len(reg.fields)
@@ -124,7 +124,7 @@ def _in(pattern: str) -> Condition:
 
     def test(row: Row) -> bool:
         path = row.key.partition("/")[2]
-        return bool(regex.fullmatch(path) or regex.fullmatch(row.inst.name))
+        return bool(regex.fullmatch(path) or regex.fullmatch((row.inst or row.map).name))
 
     return Condition(test, test, placed=True)
 
@@ -141,7 +141,8 @@ def _by_column(context: cells.Context, key: str, accept: Callable[[str], bool]) 
     if attr.levels == "I":  # MAP처럼 인스턴스에만 있는 열
 
         def on_instance(row: Row) -> bool:
-            return test(Row(row.key, "inst", 0, row.inst, row.index, row.map))
+            kind = "inst" if row.inst else "map"
+            return test(Row(row.key, kind, 0, row.inst, row.index, row.map))
 
         return Condition(on_instance, on_instance, placed=True)
     return Condition(
