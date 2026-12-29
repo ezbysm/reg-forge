@@ -1,0 +1,14 @@
+/* {{ ip }} 베이스 주소. regforge가 만든 파일이므로 직접 고치지 않는다. */
+#ifndef {{ guard }}
+#define {{ guard }}
+
+{% for i in instances %}
+{% if i.dim > 1 %}
+#define {{ "%-35s" % (i.name.upper() ~ "_BASE(n)") }} {{ "(0x%08X%s + (n) * 0x%X%s)" % (i.address, suffix, i.stride, suffix) }}
+#define {{ "%-35s" % (i.name.upper() ~ "_COUNT") }} {{ i.dim }}u
+{% else %}
+#define {{ "%-35s" % (i.name.upper() ~ "_BASE") }} {{ "0x%08X%s" % (i.address, suffix) }}
+{% endif %}
+{% endfor %}
+
+#endif /* {{ guard }} */

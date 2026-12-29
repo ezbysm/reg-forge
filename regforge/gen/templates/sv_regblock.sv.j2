@@ -1,0 +1,115 @@
+// {{ ip }} / {{ map.name }} 레지스터 블록. regforge가 만든 파일이므로 직접 고치지 않는다.
+module {{ name }} (
+  input logic {{ clock }},
+  input logic {{ reset }},
+  input logic {{ bus.psel }},
+  input logic {{ bus.penable }},
+  input logic {{ bus.pwrite }},
+  input logic [{{ address_width - 1 }}:0] {{ bus.paddr }},
+  input logic [31:0] {{ bus.pwdata }},
+  output logic [31:0] {{ bus.prdata }},
+  output logic {{ bus.pready }},
+  output logic {{ bus.pslverr }}{{ "," if ports }}
+{% for p in ports %}
+  {{ p.direction }} logic {{ p.range }}{{ p.name }}{{ "," if not loop.last }}
+{% endfor %}
+);
+
+  // 주소 디코드
+  logic [{{ registers | length - 1 }}:0] hit, write_hit, read_hit;
+{% for reg in registers %}
+  assign hit[{{ loop.index0 }}] = {{ bus.paddr }}[{{ address_width - 1 }}:2] == {{ address_width - 2 }}'h{{ "%X" % (reg.offset // 4) }};  // {{ reg.name }}
+{% endfor %}
+  assign write_hit = {{ "{%d{" % (registers | length) }}{{ bus.psel }} && {{ bus.penable }} && {{ bus.pwrite }}{{ "}}" }} & hit;
+  assign read_hit = {{ "{%d{" % (registers | length) }}{{ bus.psel }} && {{ bus.penable }} && !{{ bus.pwrite }}{{ "}}" }} & hit;
+  assign {{ bus.pready }} = 1'b1;
+  assign {{ bus.pslverr }} = 1'b0;
+
+  // 필드 값
+{% for s in stores %}
+  logic [{{ s.width - 1 }}:0] {{ s.name }};  // {{ s.comment }}
+{% endfor %}
+{% for width, wire, expression in wires %}
+  logic [{{ width - 1 }}:0] {{ wire }};
+  assign {{ wire }} = {{ expression }};
+{% endfor %}
+{% for s in syncs %}
+  logic [{{ s.width - 1 }}:0] {{ s.name }};
+{% endfor %}
+{% for s in stores %}
+
+{% if s.constant is not none %}
+  assign {{ s.name }} = {{ s.constant }};
+{% else %}
+{% if s.once %}
+  logic {{ s.name }}_written;
+  always_ff @(posedge {{ clock }}{{ reset_edge }}) begin
+    if ({{ in_reset }}) {{ s.name }}_written <= 1'b0;
+    else if ({{ s.once }}) {{ s.name }}_written <= 1'b1;
+  end
+{% endif %}
+  always_ff @(posedge {{ clock }}{{ reset_edge }}) begin
+    if ({{ in_reset }}) {{ s.name }} <= {{ s.reset }};{{ "  // 리셋 값 미지정" if s.unset }}
+
+{% for condition, value in s.steps %}
+{% if condition == "1'b1" %}
+    else {{ s.name }} <= {{ value }};
+{% else %}
+    else if ({{ condition }}) {{ s.name }} <= {{ value }};
+{% endif %}
+{% endfor %}
+  end
+{% endif %}
+{% endfor %}
+
+  // 읽기
+  always_comb begin
+    {{ bus.prdata }} = 32'h0;
+{% for r in reads %}
+{% if r.parts %}
+    if (hit[{{ r.index }}]) begin
+{% for msb, lsb, signal in r.parts %}
+      {{ bus.prdata }}[{{ msb }}:{{ lsb }}] = {{ signal }};
+{% endfor %}
+    end
+{% endif %}
+{% endfor %}
+  end
+{% for s in syncs %}
+
+  // 클럭 도메인 건너기: 2단 F/F. 여러 비트는 값이 여러 클럭 동안 그대로일 때만 안전하다.
+  logic [{{ s.width - 1 }}:0] {{ s.name }}_meta;
+  always_ff @(posedge {{ s.clock }}{{ reset_edge }}) begin
+    if ({{ in_reset }}) begin
+      {{ s.name }}_meta <= {{ s.reset }};
+      {{ s.name }} <= {{ s.reset }};
+    end else begin
+      {{ s.name }}_meta <= {{ s.source }};
+      {{ s.name }} <= {{ s.name }}_meta;
+    end
+  end
+{% endfor %}
+{% for m in muxes %}
+
+  // 배열 출력: 고른 필드가 없으면 이전 값을 유지한다.
+  logic [{{ m.width - 1 }}:0] {{ m.name }};
+  always_ff @(posedge {{ m.clock }}{{ reset_edge }}) begin
+    if ({{ in_reset }}) {{ m.name }} <= {{ m.reset }};
+    else begin
+      case ({{ m.select }})
+{% for code, value in m.cases %}
+        {{ m.select_width }}'h{{ "%X" % code }}: {{ m.name }} <= {{ value }};
+{% endfor %}
+        default: ;
+      endcase
+    end
+  end
+{% endfor %}
+{% if assigns %}
+
+  // 출력 포트
+{% for port, value in assigns %}
+  assign {{ port }} = {{ value }};
+{% endfor %}
+{% endif %}
+endmodule

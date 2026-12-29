@@ -1,0 +1,171 @@
+import pytest
+from helpers import ERRORS, SMALL, fields_ip
+
+from regforge.core import project as projects
+from regforge.core.io_yaml import LoadError, loads
+from regforge.core.validate import RULES, validate
+
+LOAD_RULES = {"E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP"}
+
+
+def ids(project):
+    return [i.id for i in validate(project).all]
+
+
+def test_rule_table_matches_the_spec():
+    import re
+
+    spec = (SMALL.parents[3] / "regforge-tui-spec.html").read_text(encoding="utf-8")
+    part = spec[spec.index('id="s10-2"') : spec.index('id="s10-3"')]
+    table = re.findall(r"<tr>\s*<td>(?:<[^>]+>)?([EW]-[A-Z0-9-]+)", part)
+    assert len(table) == 33
+    assert set(RULES) | LOAD_RULES == set(table)
+
+
+@pytest.mark.parametrize("path", sorted(ERRORS.glob("*.yaml")), ids=lambda p: p.name[:-9])
+def test_each_rule_has_a_file_that_triggers_only_it(path):
+    rule = path.name.removesuffix(".reg.yaml")
+    text = path.read_text(encoding="utf-8")
+    if rule in LOAD_RULES:
+        with pytest.raises(LoadError) as info:
+            loads(text)
+        assert info.value.id == rule
+        return
+    issues = validate(loads(text)).all
+    assert {i.id for i in issues} == {rule}
+    assert {i.level for i in issues} == {"error" if rule[0] == "E" else "warning"}
+
+
+def test_small_sample_has_the_documented_issues():
+    project = projects.load(SMALL)
+    issues = validate(project)
+    assert sorted((i.id, i.path, i.message) for i in issues.all) == [
+        ("E-FLD-OVERLAP", "i2c_map/TIMING.SCL_LO", "겹침 SCL_HI"),
+        ("E-REG-DUP-ADDR", "timer_map/LOAD", "주소 중복 LOAD_B"),
+        ("E-REG-DUP-ADDR", "timer_map/LOAD_B", "주소 중복 LOAD"),
+        ("E-RESET-WIDTH", "uart_map/FIFO_LVL.RX_LVL", "리셋값 폭 초과"),
+    ]
+    assert (issues.errors, issues.warnings) == (4, 0)
+
+
+CLEAN = {
+    "넓은 필드": [
+        '"key[15:0]": { bits: "15:0", sw: RW }',
+        '"key[31:16]": { bits: "31:16", sw: RW }',
+    ],
+    "reserved 반복": ["reserved:", '  - { bits: "0", sw: RO }', '  - { bits: "1", sw: RO }'],
+    "최대 리셋": ['A: { bits: "31:0", sw: RW, reset: 0xFFFFFFFF }'],
+    "LOAD가 있는 입력": ['A: { bits: "0", sw: RW, attrs: { IN: "port:", LOAD: "port:" } }'],
+    "읽기 전용 입력": ['A: { bits: "0", sw: RO, attrs: { IN: "port:" } }'],
+    "참조": ['A: { bits: "0", sw: RO, attrs: { IN: "field: R.B" } }', 'B: { bits: "1", sw: RW }'],
+    "전체 참조": [
+        'A: { bits: "8", sw: RO, attrs: { IN: "field: key" } }',
+        '"key[7:0]": { bits: "7:0", sw: RW }',
+    ],
+    "override": [
+        'A: { bits: "4:0", sw: RW, attrs: { OVR_EN: "field: R.B", OVR_VAL: "port: v[4:0]" } }',
+        'B: { bits: "5", sw: RW }',
+    ],
+    "대소문자": ['A: { bits: "0", type: STATUS, sw: ro, attrs: { VOL: CALCULATE, IN: "PORT:" } }'],
+    "대괄호 하나를 고르는 mux": [
+        '"t[0]": { bits: "0", sw: RW, attrs: { MUX: "port: s[0:0]" } }',
+        '"t[1]": { bits: "1", sw: RW, attrs: { MUX: "port: s[0:0]" } }',
+    ],
+}
+
+
+@pytest.mark.parametrize("lines", CLEAN.values(), ids=CLEAN)
+def test_valid_fields_have_no_issue(lines):
+    assert ids(fields_ip(*lines)) == []
+
+
+def array(mux, *missing):
+    """test[3][4]~test[0][0] 1비트 필드 20개에서 일부를 뺀다."""
+    names = [(n, b) for n in range(4) for b in range(5) if (n, b) not in missing]
+    return fields_ip(*(
+        f'"test[{n}][{b}]": {{ bits: "{n * 5 + b}", sw: RW, attrs: {{ MUX: "{mux}" }} }}'
+        for n, b in names
+    ))  # fmt: skip
+
+
+ONE, TWO = "port: tx_sel[1:0]", "port: tx_sel1[1:0], tx_sel0[2:0]"
+
+
+@pytest.mark.parametrize(
+    ("mux", "missing", "expected"),
+    [(ONE, [], []), (TWO, [], []), (ONE, [(3, 4)], ["출력 비트 빠짐 test[3][4]"]),
+     (TWO, [(3, 4)], []), (TWO, [(0, 0)], ["선택 번호 0 필드 없음"])],
+)  # fmt: skip
+def test_array_fields(mux, missing, expected):
+    assert [i.message for i in validate(array(mux, *missing)).all] == expected
+
+
+def test_one_bit_fields_and_a_range_mean_the_same():
+    lines = [f'"t[{n}][3:0]": {{ bits: "{n * 4 + 3}:{n * 4}", sw: RW, attrs: {{ MUX: "%s" }} }}'
+             for n in range(2)]  # fmt: skip
+    assert ids(fields_ip(*(x % "port: a[0:0]" for x in lines))) == []
+    assert ids(fields_ip(*(x % "port: a[0:0], b[1:0]" for x in lines))) == []
+
+
+def test_override_width_follows_the_whole_output():
+    def key(width):
+        attrs = f'{{ OVR_EN: "port: e", OVR_VAL: "port: v[{width - 1}:0]" }}'
+        return fields_ip(
+            f'"key[7:0]": {{ bits: "7:0", sw: RW, attrs: {attrs} }}',
+            f'"key[15:8]": {{ bits: "15:8", sw: RW, attrs: {attrs} }}',
+        )
+
+    assert ids(key(16)) == []
+    messages = {i.message for i in validate(key(8)).all}
+    assert messages == {"OVR_VAL 폭 다름 · 16비트 필요"}
+
+
+def test_overlapping_slices_are_reported():
+    project = fields_ip(
+        '"key[7:0]": { bits: "7:0", sw: RW }', '"key[11:4]": { bits: "15:8", sw: RW }'
+    )
+    assert [i.message for i in validate(project).all] == ["구간 겹침 key[7:4]"]
+
+
+def test_group_issue_is_reported_once_on_the_first_field():
+    issues = validate(array(ONE, (3, 4), (2, 0))).all
+    assert [(i.path, i.message) for i in issues] == [
+        ("m/R.test[0][0]", "출력 비트 빠짐 test[2][0] 외 1")
+    ]
+
+
+def test_levels_can_be_changed_or_turned_off():
+    project = projects.load(SMALL)
+    project.config.checks = {"E-REG-DUP-ADDR": "off", "E-FLD-OVERLAP": "warning"}
+    issues = validate(project)
+    assert (issues.errors, issues.warnings) == (1, 1)
+
+
+def test_load_rejection_rules_cannot_be_configured(tmp_path):
+    (tmp_path / "regforge.yaml").write_text("checks: { E-DUP-NAME: off }\n", encoding="utf-8")
+    with pytest.raises(LoadError, match="E-DUP-NAME"):
+        projects.load_config(tmp_path / "regforge.yaml")
+
+
+def test_unknown_rule_in_checks_is_rejected(tmp_path):
+    (tmp_path / "regforge.yaml").write_text("checks: { E-NOPE: off }\n", encoding="utf-8")
+    with pytest.raises(LoadError, match="E-NOPE"):
+        projects.load_config(tmp_path / "regforge.yaml")
+
+
+def test_issues_are_found_by_object():
+    project = projects.load(SMALL)
+    issues = validate(project)
+    load = project.maps["timer_map"].registers[0]
+    assert [i.message for i in issues.of(load)] == ["주소 중복 LOAD_B"]
+    assert issues.of(project.maps["uart_map"].registers[0]) == []
+    assert issues.in_map("timer_map") == 2
+
+
+def test_revalidating_changed_maps_equals_full_validation():
+    project = projects.load(SMALL)
+    first = validate(project)
+    project.maps["timer_map"].registers[1].offset = 4
+    partial = validate(project, previous=first, changed={"timer_map"})
+    assert [vars(i) for i in partial.all] == [vars(i) for i in validate(project).all]
+    assert partial.errors == 2

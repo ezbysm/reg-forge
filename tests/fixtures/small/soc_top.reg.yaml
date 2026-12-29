@@ -1,0 +1,85 @@
+ip: soc_top
+base: 0x4000_0000
+instances:
+  uart0: { map: uart_map, offset: 0x0001_0000 }
+  uart1: { map: uart_map, offset: 0x0001_1000 }
+  i2c0: { map: i2c_map, offset: 0x0001_6000 }
+  dma: { map: dma_map, offset: 0x0002_0000 }
+  dma_ch: { map: dma_ch_map, offset: 0x0002_0040, dim: 8, stride: 0x40 }
+  timer: { map: timer_map, offset: 0x0003_2000, dim: 3, stride: 0x1000 }
+maps:
+  uart_map:
+    size: 0x1000
+    registers:
+      CTRL:
+        offset: 0x000
+        description: UART 제어
+        fields:
+          EN: { bits: "0", sw: RW, reset: 0x1, description: 블록 활성 }
+          TX_EN: { bits: "1", sw: RW }
+          RX_EN: { bits: "2", sw: RW }
+          PARITY: { bits: "7:6", sw: RW }
+      STATUS:
+        offset: 0x004
+        fields:
+          TX_FULL: { bits: "0", type: status, sw: RO, attrs: { IN: "port:" } }
+          RX_EMPTY: { bits: "1", type: status, sw: RO, reset: 0x1, attrs: { IN: "port:" } }
+      BAUD_DIV:
+        offset: 0x008
+        fields:
+          DIV: { bits: "15:0", sw: RW }
+      INT_STAT:
+        offset: 0x018
+        fields:
+          TX_DONE: { bits: "0", type: status, sw: W1C, attrs: { IN: "port:", LOAD: "port:" } }
+          RX_AVAIL: { bits: "1", type: status, sw: W1C, attrs: { IN: "port:", LOAD: "port:" } }
+          OVR: { bits: "2", type: status, sw: W1C, attrs: { IN: "port:", LOAD: "port:" } }
+      INT_EN:
+        offset: 0x01C
+        fields:
+          TX_DONE: { bits: "0", sw: RW }
+          RX_AVAIL: { bits: "1", sw: RW }
+          OVR: { bits: "2", sw: RW }
+      FIFO_LVL:
+        offset: 0x024
+        fields:
+          TX_LVL: { bits: "4:0", type: status, sw: RO, attrs: { IN: "port:" } }
+          RX_LVL: { bits: "12:8", type: status, sw: RO, reset: 0x40, attrs: { IN: "port:" } }   # 의도된 오류: E-RESET-WIDTH
+  i2c_map:
+    size: 0x1000
+    registers:
+      TIMING:
+        offset: 0x008
+        fields:
+          SCL_HI: { bits: "9:0", sw: RW, reset: 0x3C }
+          SCL_LO: { bits: "15:8", sw: RW, reset: 0x3C }   # 의도된 오류: E-FLD-OVERLAP
+  dma_map:
+    size: 0x40
+    registers:
+      CTRL:
+        offset: 0x000
+        fields:
+          EN: { bits: "0", sw: RW }
+  dma_ch_map:
+    size: 0x40
+    registers:
+      CFG:
+        offset: 0x000
+        fields:
+          EN: { bits: "0", sw: RW }
+          BURST: { bits: "11:8", sw: RW, reset: 0xC }
+      SRC:
+        offset: 0x004
+        fields:
+          ADDR: { bits: "31:0", sw: RW }
+  timer_map:
+    size: 0x1000
+    registers:
+      LOAD:
+        offset: 0x000
+        fields:
+          VAL: { bits: "31:0", sw: RW }
+      LOAD_B:
+        offset: 0x000                                   # 의도된 오류: E-REG-DUP-ADDR
+        fields:
+          VAL: { bits: "31:0", sw: RW }

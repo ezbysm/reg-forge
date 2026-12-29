@@ -1,0 +1,153 @@
+"""접기 상태에 따라 화면에 나열할 행 목록을 만든다. TUI 사양 8장."""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from operator import attrgetter
+from typing import Protocol
+
+from .model import Field, Instance, Project, Register, RegMap
+
+LEVELS = {"top": "I", "inst": "I", "arr": "I", "elem": "I", "reg": "R", "field": "F"}
+
+
+@dataclass(slots=True)
+class Row:
+    key: str  # 접기와 커서 복원에 쓰는 이름(8.2)
+    kind: str  # top | inst | arr | elem | reg | field
+    depth: int
+    inst: Instance | None = None
+    index: int = 0  # 배열 요소 번호
+    map: RegMap | None = None
+    reg: Register | None = None
+    field: Field | None = None
+
+    @property
+    def level(self) -> str:
+        return LEVELS[self.kind]
+
+
+class Matcher(Protocol):
+    """필터(12.5). 레지스터마다 보여 줄 필드를 고른다."""
+
+    def begin(self) -> None:
+        """행 목록을 새로 만들기 직전에 부른다. 데이터가 바뀌었을 수 있다."""
+
+    def match(
+        self, inst: Instance, index: int, parent: str, regmap: RegMap, reg: Register
+    ) -> tuple[bool, list[Field] | None]:
+        """(보일지, 자동으로 펼쳐 보일 필드들). 필드가 None이면 접기 상태를 따른다."""
+
+
+def field_key(fld: Field) -> str:
+    return f"reserved@{fld.lsb}" if fld.name == "reserved" else fld.name
+
+
+def register_key(parent: str, register: Register) -> str:
+    return f"{parent}#r{register.uid}"
+
+
+def ancestors(key: str) -> list[str]:
+    """이 행이 보이려면 열려 있어야 하는 행들의 키. 바깥쪽부터."""
+    head, _, tail = key.partition("#")
+    top, _, inst = head.partition("/")
+    found = [top] if inst else []
+    if inst.endswith("]"):
+        found.append(head[: head.rindex("[")])
+    if tail:
+        found.append(head)
+        register, dot, _ = tail.partition(".")
+        if dot:
+            found.append(f"{head}#{register}")
+    return found
+
+
+def label(row: Row) -> str:
+    """이름 칸에 보일 글자(들여쓰기와 접기 표시 제외)."""
+    if row.kind == "field":
+        return row.field.name
+    if row.kind == "reg":
+        return row.reg.name
+    if row.kind == "top":
+        return row.key
+    suffix = {"arr": f"[0:{row.inst.dim - 1}]", "elem": f"[{row.index}]"}.get(row.kind, "")
+    return f"{row.inst.name}{suffix} : {row.inst.map}"
+
+
+_by_offset = attrgetter("offset")
+_by_lsb = attrgetter("lsb")
+
+
+def build_rows(
+    project: Project, opened: Collection[str], matcher: Matcher | None = None
+) -> list[Row]:
+    """화면 행 목록. matcher가 있으면 일치하는 레지스터와 그 조상만 넣는다."""
+    top = project.top
+    rows = [Row(top.name, "top", 0)]
+    if top.name not in opened and matcher is None:
+        return rows
+    if matcher is not None:
+        matcher.begin()
+    children = {m.name: sorted(m.registers, key=_by_offset) for m in project.maps.values()}
+
+    def add_map(parent: str, depth: int, inst: Instance, index: int, regmap: RegMap) -> None:
+        for register in children[regmap.name]:
+            fields, forced = register.fields, False
+            if matcher is not None:
+                shown, matched = matcher.match(inst, index, parent, regmap, register)
+                if not shown:
+                    continue
+                if matched is not None:
+                    fields, forced = matched, True
+            key = register_key(parent, register)
+            rows.append(Row(key, "reg", depth, inst, index, regmap, register))
+            if forced or key in opened:
+                for fld in sorted(fields, key=_by_lsb):
+                    fkey = f"{key}.{field_key(fld)}"
+                    rows.append(Row(fkey, "field", depth + 1, inst, index, regmap, register, fld))
+
+    def add(row: Row, fill) -> None:
+        """행을 넣고 열려 있으면 자식을 채운다. 필터 중에는 자식이 없으면 행도 뺀다."""
+        rows.append(row)
+        if matcher is not None:
+            before = len(rows)
+            fill()
+            if len(rows) == before:
+                rows.pop()
+        elif row.key in opened:
+            fill()
+
+    for inst in sorted(top.instances, key=_by_offset):
+        key = f"{top.name}/{inst.name}"
+        regmap = project.maps.get(inst.map)
+        if regmap is None:
+            if matcher is None:
+                rows.append(Row(key, "arr" if inst.dim > 1 else "inst", 1, inst))
+        elif inst.dim == 1:
+            row = Row(key, "inst", 1, inst, 0, regmap)
+            add(row, lambda k=key, i=inst, m=regmap: add_map(k, 2, i, 0, m))
+        else:
+
+            def add_elements(key=key, inst=inst, regmap=regmap) -> None:
+                for n in range(inst.dim):
+                    ekey = f"{key}[{n}]"
+                    row = Row(ekey, "elem", 2, inst, n, regmap)
+                    add(row, lambda k=ekey, n=n: add_map(k, 3, inst, n, regmap))
+
+            add(Row(key, "arr", 1, inst, 0, regmap), add_elements)
+    return rows
+
+
+def all_open(project: Project) -> set[str]:
+    """zR: 자식을 가질 수 있는 모든 행의 키."""
+    top = project.top.name
+    opened = {top}
+    for inst in project.top.instances:
+        key = f"{top}/{inst.name}"
+        opened.add(key)
+        regmap = project.maps.get(inst.map)
+        elements = [key] if inst.dim == 1 else [f"{key}[{n}]" for n in range(inst.dim)]
+        opened.update(elements)
+        if regmap:
+            uids = [r.uid for r in regmap.registers]
+            opened.update(f"{e}#r{uid}" for e in elements for uid in uids)
+    return opened

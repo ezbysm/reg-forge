@@ -1,0 +1,22 @@
+/* {{ ip }} / {{ map.name }} 레지스터 정의. regforge가 만든 파일이므로 직접 고치지 않는다. */
+{% if map.description %}
+/* {{ map.description | comment }} */
+{% endif %}
+#ifndef {{ guard }}
+#define {{ guard }}
+
+#define {{ map.prefix }}_MAP_SIZE {{ "0x%Xu" % map.size }}
+{% for reg in map.registers %}
+
+/* {{ reg.name }}{% if reg.description %}: {{ reg.description | comment }}{% endif %} */
+#define {{ "%-35s" % (reg.c_name ~ "_OFFSET") }} {{ "0x%03Xu" % reg.offset }}
+{% if reg.reset is not none %}
+#define {{ "%-35s" % (reg.c_name ~ "_RESET") }} {{ "0x%08Xu" % reg.reset }}
+{% endif %}
+{% for f in reg.fields %}
+#define {{ "%-35s" % (f.c_name ~ "_Pos") }} {{ f.lsb }}
+#define {{ "%-35s" % (f.c_name ~ "_Msk") }} {{ "(0x%Xu << %d)" % (f.mask, f.lsb) }}
+{% endfor %}
+{% endfor %}
+
+#endif /* {{ guard }} */

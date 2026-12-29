@@ -1,0 +1,13 @@
+ip: chip
+base: 0x000
+instances:
+  a: { map: m, offset: 0x000, dim: 2 }
+  b: { map: m, offset: 0x040 }
+maps:
+  m:
+    size: 0x40
+    registers:
+      R:
+        offset: 0x000
+        fields:
+          EN: { bits: "0", sw: RW }

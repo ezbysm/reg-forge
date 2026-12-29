@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "regforge"
+version = "0.1.0"
+description = "레지스터 맵을 편집·검사하고 RTL, C 헤더, UVM 모델을 생성한다"
+requires-python = ">=3.11"
+dependencies = [
+  "ruamel.yaml==0.19.1",
+  "ruamel.yaml.clib==0.2.15",
+  "textual==8.2.8",
+  "openpyxl==3.1.5",
+  "Jinja2==3.1.6",
+]
+
+[project.scripts]
+regforge = "regforge.cli:main"
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.4.2",
+  "pytest-asyncio==1.5.0",
+  "pytest-textual-snapshot==1.1.0",
+  "pytest-xdist==3.9.0",
+  "ruff==0.17.8",
+]
+
+[tool.setuptools.packages.find]
+include = ["regforge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = "--import-mode=importlib"
+asyncio_mode = "auto"
+
+[tool.setuptools.package-data]
+regforge = ["gen/templates/*.j2"]
+
+[tool.ruff]
+extend-exclude = ["*.md", "*.html"]  # 사양 문서의 코드 블록을 고치지 않는다
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

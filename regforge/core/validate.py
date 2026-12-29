@@ -1,0 +1,414 @@
+"""검사 규칙. TUI 사양 10장.
+
+레지스터와 필드 규칙은 맵 정의마다 한 번만 검사한다. 바뀐 맵을 알려 주면 나머지는
+이전 결과를 쓴다. 로드 거부 규칙(E-DUP-NAME 등)은 io_yaml이 맡는다.
+"""
+
+import re
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
+from functools import lru_cache
+from operator import attrgetter
+from typing import Any
+
+from . import cellfmt
+from .cellfmt import ACCESS, FIELD_TYPES
+from .model import Field, Project, Register, RegMap
+
+RULES = (
+    "E-REG-DUP-ADDR", "E-REG-OUT", "W-REG-ALIGN", "W-REG-NOFIELD", "E-FLD-RANGE",
+    "E-FLD-OVERLAP", "E-RESET-WIDTH", "E-SW-TYPE", "E-VALUE-FORMAT", "E-LOAD-MISSING",
+    "E-REF-NOFIELD", "E-SLICE-WIDTH", "E-SLICE-GAP", "E-GROUP-DIFF", "E-ARR-NOMUX",
+    "E-MUX-ZERO", "E-MUX-GAP", "E-OVR-PAIR", "E-OVR-WIDTH", "E-INST-NOMAP", "E-INST-OVERLAP",
+    "E-INST-OUT", "E-ARR-STRIDE", "W-ALIGN-SIZE", "W-MAP-POW2", "W-MAP-UNUSED", "E-NAME-FORMAT",
+    "W-ATTR-UNKNOWN", "E-ATTR-CHOICE",
+)  # fmt: skip
+LOAD_RULES = ("E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP")
+
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+@dataclass
+class Issue:
+    id: str
+    level: str  # "error" | "warning"
+    message: str
+    map: str | None  # 문제가 있는 맵. 인스턴스 배치 문제면 None
+    path: str  # "uart_map/CTRL.EN", 인스턴스는 "soc_top/uart0"
+    obj: Any = field(repr=False, compare=False)  # Field, Register, RegMap, Instance, Top
+
+
+@dataclass
+class Issues:
+    by_map: dict[str, list[Issue]]
+    placement: list[Issue]  # 인스턴스 배치와 맵 전체에 대한 문제
+
+    def __post_init__(self):
+        self.all = [*self.placement, *(i for found in self.by_map.values() for i in found)]
+        self.errors = sum(i.level == "error" for i in self.all)
+        self.warnings = len(self.all) - self.errors
+        self._by_object: dict[int, list[Issue]] = {}
+        for issue in self.all:
+            self._by_object.setdefault(id(issue.obj), []).append(issue)
+
+    def of(self, obj: Any) -> list[Issue]:
+        return self._by_object.get(id(obj), [])
+
+    def in_map(self, name: str) -> int:
+        return len(self.by_map.get(name, ()))
+
+
+def validate(
+    project: Project, previous: Issues | None = None, changed: Collection[str] = ()
+) -> Issues:
+    """전체를 검사한다. previous를 주면 changed에 있는 맵만 다시 검사한다."""
+    by_map = {}
+    for name, regmap in project.maps.items():
+        if previous is not None and name not in changed and name in previous.by_map:
+            by_map[name] = previous.by_map[name]
+        else:
+            by_map[name] = _MapCheck(project, regmap).run()
+    return Issues(by_map, _check_placement(project))
+
+
+class _Reporter:
+    def __init__(self, project: Project, map_name: str | None = None):
+        self.checks = project.config.checks
+        self.map_name = map_name
+        self.found: list[Issue] = []
+
+    def add(self, id: str, obj: Any, path: str, message: str) -> None:
+        level = self.checks.get(id) or ("error" if id[0] == "E" else "warning")
+        if level != "off":
+            self.found.append(Issue(id, level, message, self.map_name, path, obj))
+
+
+# ==== 셀 값 ===============================================================
+_PARSERS: dict[str, Callable[[str], Any]] = {
+    "VOL": cellfmt.volatile,
+    "RTZ": cellfmt.boolean,
+    "IN": cellfmt.net,
+    "LOAD": cellfmt.net_with_active,
+    "OUT": cellfmt.port,
+    "CLK": cellfmt.port,
+    "MUX": cellfmt.mux_selection,
+    "OVR_EN": cellfmt.override_value,  # 폭은 E-OVR-WIDTH가 따로 본다
+    "OVR_VAL": cellfmt.override_value,
+}
+BAD = object()  # 문법에 맞지 않는 값
+
+
+@lru_cache(maxsize=65536)
+def _parse(key: str, text: str) -> Any:
+    try:
+        return _PARSERS[key](text)
+    except ValueError:
+        return BAD
+
+
+@lru_cache(maxsize=65536)
+def split_name(name: str) -> tuple[str, tuple[int, ...], tuple[int, int] | None] | None:
+    """필드 이름 → (기본 이름, 배열 번호들, 비트 구간). 형식 오류면 None."""
+    try:
+        return cellfmt.object_identifier(name)
+    except ValueError:
+        return None
+
+
+def parsed(obj: Field | Register, key: str) -> Any:
+    """속성의 파싱 결과. 없으면 None, 문법 오류면 BAD."""
+    value = obj.attrs.get(key)
+    if value is None or value == "":
+        return None
+    return _parse(key, str(value).strip())
+
+
+# ==== 묶음(4.6) ===========================================================
+@dataclass
+class Group:
+    """기본 이름이 같고 대괄호가 있는 필드들. 포트를 함께 쓴다."""
+
+    name: str
+    members: list[tuple[Register, Field]]  # 오프셋, 비트 순서
+    mux: tuple | None = None  # 선택 신호들
+    is_array: bool = False
+
+    def bits(self) -> list[tuple[tuple[int, ...], Register, Field, int]]:
+        """1비트씩 펼친 (대괄호 번호들, 레지스터, 필드, 필드 안의 비트)."""
+        found = []
+        for reg, fld in self.members:
+            _, indices, (msb, lsb) = split_name(fld.name)
+            found += [((*indices, bit), reg, fld, bit - lsb) for bit in range(lsb, msb + 1)]
+        return found
+
+    @property
+    def width(self) -> int:
+        """출력 포트의 폭."""
+        if self.mux:
+            taken = len(self.mux)
+            rest = [number[taken:] for number, *_ in self.bits()]
+            return max((r[0] + 1 for r in rest if r), default=1)
+        return max(split_name(f.name)[2][0] for _, f in self.members) + 1
+
+
+def groups_of(regmap: RegMap) -> dict[str, Group]:
+    groups: dict[str, Group] = {}
+    for reg in sorted(regmap.registers, key=attrgetter("offset")):
+        for fld in reg.fields:
+            if fld.name[-1:] != "]" or (parts := split_name(fld.name)) is None:
+                continue
+            group = groups.setdefault(parts[0], Group(parts[0], []))
+            group.members.append((reg, fld))
+            mux = parsed(fld, "MUX")
+            if mux is not None and mux is not BAD and group.mux is None:
+                group.mux = mux
+            group.is_array |= bool(parts[1]) or fld.attrs.get("MUX") not in (None, "")
+    return groups
+
+
+def _slice(name: str, msb: int, lsb: int) -> str:
+    return f"{name}[{msb}:{lsb}]" if msb != lsb else f"{name}[{msb}]"
+
+
+# ==== 맵 하나 =============================================================
+class _MapCheck(_Reporter):
+    def __init__(self, project: Project, regmap: RegMap):
+        super().__init__(project, regmap.name)
+        self.registry = project.config.registry
+        self.map = regmap
+        self.groups = groups_of(regmap)
+        self._widths: dict[tuple[str, str], int] | None = None
+
+    def report(self, id: str, reg: Register, fld: Field | None, message: str) -> None:
+        path = f"{self.map.name}/{reg.name}" + (f".{fld.name}" if fld else "")
+        self.add(id, fld or reg, path, message)
+
+    def run(self) -> list[Issue]:
+        regmap = self.map
+        if not _IDENT.fullmatch(regmap.name):
+            self.add("E-NAME-FORMAT", regmap, regmap.name, "이름 형식 오류")
+        if regmap.attrs:
+            self.attrs(regmap, lambda *a: self.add(a[0], regmap, regmap.name, a[1]))
+        registers = sorted(regmap.registers, key=attrgetter("offset"))
+        self.addresses(registers)
+        for reg in registers:
+            self.register(reg)
+        for group in self.groups.values():
+            self.group(group)
+        return self.found
+
+    # ---- 레지스터 ----
+    def addresses(self, registers: list[Register]) -> None:
+        for n, reg in enumerate(registers):
+            other = None
+            if n + 1 < len(registers) and registers[n + 1].offset < reg.offset + 4:
+                other = registers[n + 1]
+            elif n and reg.offset < registers[n - 1].offset + 4:
+                other = registers[n - 1]
+            if other:
+                self.report("E-REG-DUP-ADDR", reg, None, f"주소 중복 {other.name}")
+
+    def register(self, reg: Register) -> None:
+        if not _IDENT.fullmatch(reg.name):
+            self.report("E-NAME-FORMAT", reg, None, "이름 형식 오류")
+        if reg.offset + 4 > self.map.size:
+            self.report("E-REG-OUT", reg, None, "맵 크기 초과")
+        if reg.offset % 4:
+            self.report("W-REG-ALIGN", reg, None, "4바이트 정렬 아님")
+        if reg.attrs:
+            self.attrs(reg, lambda *a: self.report(a[0], reg, None, a[1]))
+        if not reg.fields:
+            self.report("W-REG-NOFIELD", reg, None, "필드 없음")
+        highest: Field | None = None  # 지금까지 가장 높은 비트를 차지한 필드
+        for fld in reg.fields:
+            msb, lsb = fld.msb, fld.lsb
+            if msb > 31 or lsb < 0 or msb < lsb:
+                self.report("E-FLD-RANGE", reg, fld, "비트 범위 오류")
+            else:
+                if highest is not None and lsb <= highest.msb:
+                    self.report("E-FLD-OVERLAP", reg, fld, f"겹침 {highest.name}")
+                if highest is None or msb > highest.msb:
+                    highest = fld
+                if fld.reset is not None and fld.reset >> (msb - lsb + 1):
+                    self.report("E-RESET-WIDTH", reg, fld, "리셋값 폭 초과")
+            if fld.sw not in ACCESS:
+                self.report("E-SW-TYPE", reg, fld, "접근 타입 오류")
+            if fld.type not in FIELD_TYPES:
+                self.report("E-ATTR-CHOICE", reg, fld, "허용 값 아님")
+            if fld.name[-1:] == "]" or not _IDENT.fullmatch(fld.name):
+                self.field_name(reg, fld)
+            if fld.attrs:
+                self.field_attrs(reg, fld)
+
+    # ---- 필드 ----
+    def field_name(self, reg: Register, fld: Field) -> None:
+        parts = split_name(fld.name)
+        if parts is None:
+            self.report("E-NAME-FORMAT", reg, fld, "이름 형식 오류")
+            return
+        base, indices, (msb, lsb) = parts
+        if msb - lsb + 1 != fld.width:
+            self.report("E-SLICE-WIDTH", reg, fld, "구간과 비트 폭 다름")
+        mux = parsed(fld, "MUX")
+        if mux is None and indices:
+            self.report("E-ARR-NOMUX", reg, fld, "선택 신호 부족")
+        elif mux and mux is not BAD:
+            brackets = len(indices) + 1
+            if len(mux) < brackets - 1:
+                self.report("E-ARR-NOMUX", reg, fld, "선택 신호 부족")
+            elif len(mux) > brackets:
+                self.report("E-ARR-NOMUX", reg, fld, f"배열 번호 부족 · 선택 신호 {len(mux)}개")
+
+    def attrs(self, obj: Any, report: Callable[[str, str], None]) -> None:
+        for key, value in obj.attrs.items():
+            attr = self.registry.get(key)
+            if attr is None:
+                report("W-ATTR-UNKNOWN", f"알 수 없는 속성 {key}")
+            elif value is None or value == "":
+                continue
+            elif key in _PARSERS:
+                if _parse(key, str(value).strip()) is BAD:
+                    report("E-VALUE-FORMAT", f"형식 오류 {key}")
+            elif attr.choices is not None and str(value) not in map(str, attr.choices):
+                report("E-ATTR-CHOICE", "허용 값 아님")
+
+    def field_attrs(self, reg: Register, fld: Field) -> None:
+        self.attrs(fld, lambda *a: self.report(a[0], reg, fld, a[1]))
+        attrs = fld.attrs
+        access = ACCESS.get(fld.sw)
+        if attrs.get("IN") and not attrs.get("LOAD") and access and access["write"]:
+            self.report("E-LOAD-MISSING", reg, fld, "LOAD 없음 · SW 쓰기가 저장되지 않음")
+        for key in ("IN", "LOAD", "OVR_EN", "OVR_VAL"):
+            signal = parsed(fld, key) if key in attrs else None
+            if signal and signal is not BAD and signal[0] == "field":
+                target = signal[2] if key in ("IN", "LOAD") else signal[1]
+                if self.width_of(target) is None:
+                    self.report("E-REF-NOFIELD", reg, fld, f"없는 필드 {'.'.join(target)}")
+        if attrs.get("MUX") and fld.name[-1:] != "]" and split_name(fld.name):
+            self.report("E-ARR-NOMUX", reg, fld, "배열 번호 없음 · MUX는 배열 필드에만 씀")
+        self.override(reg, fld)
+
+    def width_of(self, target: tuple[str, ...]) -> int | None:
+        """`레지스터.필드` 또는 나눠 적은 필드 이름이 가리키는 폭. 없으면 None."""
+        if len(target) == 1:
+            group = self.groups.get(target[0])
+            return group.width if group and not group.is_array else None
+        if self._widths is None:
+            self._widths = {(r.name, f.name): f.width for r in self.map.registers for f in r.fields}
+        return self._widths.get(target)
+
+    def override(self, reg: Register, fld: Field) -> None:
+        enable, value = parsed(fld, "OVR_EN"), parsed(fld, "OVR_VAL")
+        if (enable is None) != (value is None):
+            self.report("E-OVR-PAIR", reg, fld, "OVR_EN·OVR_VAL은 함께 적음")
+        if enable and enable is not BAD and self.signal_width(enable, 1) not in (1, None):
+            self.report("E-OVR-WIDTH", reg, fld, "OVR_EN은 1비트여야 함")
+        if value and value is not BAD:
+            parts = split_name(fld.name) if fld.name[-1:] == "]" else None
+            needed = self.groups[parts[0]].width if parts else fld.width
+            if self.signal_width(value, needed) not in (needed, None):
+                self.report("E-OVR-WIDTH", reg, fld, f"OVR_VAL 폭 다름 · {needed}비트 필요")
+
+    def signal_width(self, signal: tuple, default: int) -> int | None:
+        kind, target, bits = signal
+        if kind == "field":
+            return self.width_of(target)
+        return bits[0] - bits[1] + 1 if bits else default
+
+    # ---- 묶음 ----
+    def group(self, group: Group) -> None:
+        first = group.members[0]
+        keys = ["CLK", "OUT", "OVR_EN", "OVR_VAL", "MUX"]
+        if not group.is_array:
+            keys += ["IN", "LOAD"]
+        for key in keys:
+            if len({parsed(f, key) for _, f in group.members}) > 1:
+                self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
+        if not group.is_array:
+            self.slices(group)
+        elif group.mux:
+            self.array(group)
+
+    def slices(self, group: Group) -> None:
+        expected = 0
+        for msb, lsb in sorted(
+            (split_name(f.name)[2] for _, f in group.members), key=lambda b: b[1]
+        ):
+            if lsb != expected:
+                gap = lsb > expected
+                span = (lsb - 1, expected) if gap else (min(msb, expected - 1), lsb)
+                text = "구간 빈틈" if gap else "구간 겹침"
+                self.report("E-SLICE-GAP", *group.members[0], f"{text} {_slice(group.name, *span)}")
+                return
+            expected = msb + 1
+
+    def array(self, group: Group) -> None:
+        taken = len(group.mux)
+        numbers = [number for number, *_ in group.bits()]
+        if any(len(n) not in (taken, taken + 1) for n in numbers):
+            return  # 선택 신호 수가 맞지 않음. E-ARR-NOMUX가 알린다
+        first, present = group.members[0], set(numbers)
+
+        def show(number):
+            return group.name + "".join(f"[{n}]" for n in number)
+
+        if len(present) != len(numbers):
+            twice = next(n for n in numbers if numbers.count(n) > 1)
+            self.report("E-SLICE-GAP", *first, f"구간 겹침 {show(twice)}")
+        selected = sorted({n[:taken] for n in numbers})
+        if selected[0] != (0,) * taken:
+            self.report("E-MUX-ZERO", *first, "선택 번호 0 필드 없음")
+        if any(len(n) > taken for n in numbers):
+            wanted = [(*s, bit) for s in selected for bit in range(group.width)]
+            missing = [n for n in wanted if n not in present]
+            if missing:
+                more = f" 외 {len(missing) - 1}" if len(missing) > 1 else ""
+                self.report("E-MUX-GAP", *first, f"출력 비트 빠짐 {show(missing[0])}{more}")
+
+
+# ==== 인스턴스 배치 =======================================================
+def _check_placement(project: Project) -> list[Issue]:
+    top, maps = project.top, project.maps
+    out = _Reporter(project)
+    if not _IDENT.fullmatch(top.name):
+        out.add("E-NAME-FORMAT", top, top.name, "이름 형식 오류")
+    placed = []
+    for inst in sorted(top.instances, key=attrgetter("offset")):
+        path = f"{top.name}/{inst.name}"
+        if not _IDENT.fullmatch(inst.name):
+            out.add("E-NAME-FORMAT", inst, path, "이름 형식 오류")
+        for key in inst.attrs:
+            if key not in project.config.registry and key != "override":  # 4.4에서 예약한 키
+                out.add("W-ATTR-UNKNOWN", inst, path, f"알 수 없는 속성 {key}")
+        regmap = maps.get(inst.map)
+        if regmap is None:
+            out.add("E-INST-NOMAP", inst, path, "없는 맵")
+            continue
+        size, stride = regmap.size, inst.stride or regmap.size
+        end = inst.offset + (inst.dim - 1) * stride + size
+        if top.base + end > 1 << top.addr_width:
+            out.add("E-INST-OUT", inst, path, "주소 공간 초과")
+        if inst.dim > 1 and stride < size:
+            out.add("E-ARR-STRIDE", inst, path, "STRIDE < 맵 크기")
+        if size and inst.offset % size:
+            out.add("W-ALIGN-SIZE", inst, path, "크기 정렬 아님")
+        placed.append((inst.offset, end, inst, path))
+    overlaps: dict[int, str] = {}
+    reach = None  # 지금까지 가장 멀리까지 차지한 인스턴스
+    for item in placed:
+        start, end, inst, _ = item
+        if reach and start < reach[1]:
+            overlaps.setdefault(id(inst), reach[2].name)
+            overlaps.setdefault(id(reach[2]), inst.name)
+        if reach is None or end > reach[1]:
+            reach = item
+    for _, _, inst, path in placed:
+        if id(inst) in overlaps:
+            out.add("E-INST-OVERLAP", inst, path, f"주소 겹침 {overlaps[id(inst)]}")
+    used = {inst.map for inst in top.instances}
+    for regmap in maps.values():
+        if regmap.size < 1 or regmap.size & (regmap.size - 1):
+            out.add("W-MAP-POW2", regmap, regmap.name, "크기가 2의 거듭제곱 아님")
+        if regmap.name not in used:
+            out.add("W-MAP-UNUSED", regmap, regmap.name, "사용되지 않는 맵")
+    return out.found

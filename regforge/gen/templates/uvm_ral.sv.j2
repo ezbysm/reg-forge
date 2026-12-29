@@ -1,0 +1,81 @@
+// {{ ip }} UVM 레지스터 모델. regforge가 만든 파일이므로 직접 고치지 않는다.
+package {{ ip }}_ral_pkg;
+  import uvm_pkg::*;
+  `include "uvm_macros.svh"
+{% for map in maps %}
+{% for reg in map.registers %}
+
+  class {{ map.name }}_{{ reg.name }}_reg extends uvm_reg;
+    `uvm_object_utils({{ map.name }}_{{ reg.name }}_reg)
+{% for f in reg.fields %}
+    rand uvm_reg_field {{ f.flat | sv }};
+{% endfor %}
+
+    function new(string name = "{{ map.name }}_{{ reg.name }}_reg");
+      super.new(name, 32, UVM_NO_COVERAGE);
+    endfunction
+
+    virtual function void build();
+{% for f in reg.fields %}
+      {{ f.flat | sv }} = uvm_reg_field::type_id::create("{{ f.flat }}");
+      {{ f.flat | sv }}.configure(this, {{ f.width }}, {{ f.lsb }}, "{{ f.sw }}", {{ f.volatile | int }}, 32'h{{ "%X" % (f.reset or 0) }}, {{ (f.reset is not none) | int }}, 1, 0);
+{% endfor %}
+    endfunction
+  endclass
+{% endfor %}
+
+  class {{ map.name }}_block extends uvm_reg_block;
+    `uvm_object_utils({{ map.name }}_block)
+{% for reg in map.registers %}
+    rand {{ map.name }}_{{ reg.name }}_reg {{ reg.name | sv }};
+{% endfor %}
+
+    function new(string name = "{{ map.name }}_block");
+      super.new(name, UVM_NO_COVERAGE);
+    endfunction
+
+    virtual function void build();
+      default_map = create_map("default_map", 0, 4, UVM_LITTLE_ENDIAN);
+{% for reg in map.registers %}
+      {{ reg.name | sv }} = {{ map.name }}_{{ reg.name }}_reg::type_id::create("{{ reg.name }}");
+      {{ reg.name | sv }}.configure(this);
+      {{ reg.name | sv }}.build();
+{% for f in reg.fields %}
+      {{ reg.name | sv }}.add_hdl_path_slice("{{ f.storage }}", {{ f.lsb }}, {{ f.width }});
+{% endfor %}
+      default_map.add_reg({{ reg.name | sv }}, 'h{{ "%X" % reg.offset }}, "{{ reg.rights }}");
+{% endfor %}
+    endfunction
+  endclass
+{% endfor %}
+
+  class {{ ip }}_block extends uvm_reg_block;
+    `uvm_object_utils({{ ip }}_block)
+{% for i in instances %}
+    rand {{ i.map }}_block {{ i.name | sv }}{{ "[%d]" % i.dim if i.dim > 1 }};
+{% endfor %}
+
+    function new(string name = "{{ ip }}_block");
+      super.new(name, UVM_NO_COVERAGE);
+    endfunction
+
+    virtual function void build();
+      default_map = create_map("default_map", 'h{{ "%X" % base }}, 4, UVM_LITTLE_ENDIAN);
+{% for i in instances %}
+{% if i.dim > 1 %}
+      foreach ({{ i.name | sv }}[i]) begin
+        {{ i.name | sv }}[i] = {{ i.map }}_block::type_id::create($sformatf("{{ i.name }}[%0d]", i));
+        {{ i.name | sv }}[i].configure(this, $sformatf("{{ i.name }}[%0d]", i));
+        {{ i.name | sv }}[i].build();
+        default_map.add_submap({{ i.name | sv }}[i].default_map, 'h{{ "%X" % i.offset }} + i * 'h{{ "%X" % i.stride }});
+      end
+{% else %}
+      {{ i.name | sv }} = {{ i.map }}_block::type_id::create("{{ i.name }}");
+      {{ i.name | sv }}.configure(this, "{{ i.name }}");
+      {{ i.name | sv }}.build();
+      default_map.add_submap({{ i.name | sv }}.default_map, 'h{{ "%X" % i.offset }});
+{% endif %}
+{% endfor %}
+    endfunction
+  endclass
+endpackage

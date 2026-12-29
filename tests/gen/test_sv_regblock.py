@@ -1,0 +1,304 @@
+"""생성한 RTL을 Icarus Verilog로 돌려 동작 규칙(TUI 사양 11.3)을 확인한다."""
+
+import random
+import re
+import shutil
+import subprocess
+
+import pytest
+from helpers import fields_ip, rtl_config
+
+from regforge.core.cellfmt import ACCESS
+from regforge.core.io_yaml import loads
+from regforge.gen import GenError, sv_regblock
+
+needs_simulator = pytest.mark.skipif(not shutil.which("iverilog"), reason="iverilog 없음")
+
+
+def ports(rtl):
+    """포트 이름 → (방향, 폭)."""
+    found = {}
+    for way, msb, name in re.findall(r"^\s*(input|output) logic (?:\[(\d+):0\] )?(\w+)", rtl, re.M):
+        found[name] = (way, int(msb or 0) + 1)
+    return found
+
+
+def simulate(tmp_path, project, body, **config):
+    project.config.rtl = rtl_config(**config)
+    rtl = sv_regblock(project, "m")
+    signals = ports(rtl)
+    active = project.config.rtl["reset"]["active"]
+    reset, clock = project.config.rtl["reset"]["port"], "pclk"
+    on, off = ("1'b0", "1'b1") if active == "low" else ("1'b1", "1'b0")
+    declare = "".join(
+        f"  logic [{w - 1}:0] {n}{' = 0' if d == 'input' else ''};\n"
+        for n, (d, w) in signals.items()
+    )
+    others = [n for n in signals if n.startswith("clk")]
+    toggles = "".join(f"  always #7 {n} = ~{n};\n" for n in others)
+    bench = f"""\
+`timescale 1ns/1ps
+module tb;
+{declare}  int errors = 0;
+  m_regs dut (.*);
+  always #5 {clock} = ~{clock};
+{toggles}  task check(input string what, input logic [63:0] got, input logic [63:0] want);
+    if (got !== want) begin
+      errors++; $display("FAIL %0t %s got=%h want=%h", $time, what, got, want);
+    end
+  endtask
+  task setup(input logic wr, input logic [31:0] a, input logic [31:0] d);
+    @(negedge {clock}); psel = 1; penable = 0; pwrite = wr; paddr = a; pwdata = d;
+    @(negedge {clock}); penable = 1;
+  endtask
+  task finish_access; @(negedge {clock}); psel = 0; penable = 0; endtask
+  task write(input logic [31:0] a, input logic [31:0] d); setup(1, a, d); finish_access(); endtask
+  task read(input logic [31:0] a, input logic [31:0] want);
+    setup(0, a, 0); #1 check($sformatf("read %h", a), prdata, want); finish_access();
+  endtask
+  initial begin
+    {reset} = {on}; repeat (3) @(negedge {clock}); {reset} = {off};
+{body}
+    if (errors == 0) $display("PASS");
+    $finish;
+  end
+endmodule
+"""
+    (tmp_path / "dut.sv").write_text(rtl, encoding="utf-8")
+    (tmp_path / "tb.sv").write_text(bench, encoding="utf-8")
+    build = ["iverilog", "-g2012", "-Wall", "-Wno-timescale", "-o", "t", "dut.sv", "tb.sv"]
+    made = subprocess.run(build, cwd=tmp_path, capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    ran = subprocess.run(["vvp", "t"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert "PASS" in ran.stdout, ran.stdout[-2000:]
+
+
+# ---- 25개 접근 타입 ------------------------------------------------------
+class Model:
+    """레지스터 맵 포맷 4장의 표를 그대로 옮긴 필드 모델."""
+
+    def __init__(self, sw, width, reset):
+        self.access, self.ones, self.value = ACCESS[sw], (1 << width) - 1, reset
+        self.written = False
+
+    def read(self):
+        return self.value if self.access["read"] else 0
+
+    def step(self, write=None, read=False, load=None):
+        a, old, w = self.access, self.value, write
+        if read and a["read_effect"]:
+            self.value = 0 if a["read_effect"] == "clear" else self.ones
+        if write is not None and a["write"]:
+            allowed = not (a["write_once"] and self.written)
+            self.written = True
+            if allowed:
+                self.value = {
+                    "normal": w, "clear": 0, "set": self.ones,
+                    "one_clear": old & ~w, "one_set": old | w, "one_toggle": old ^ w,
+                    "zero_clear": old & w, "zero_set": old | (~w & self.ones),
+                    "zero_toggle": old ^ (~w & self.ones),
+                }[a["write_function"]]  # fmt: skip
+        if load is not None:
+            self.value = load
+
+
+@needs_simulator
+@pytest.mark.parametrize("reset", [{"active": "low", "timing": "async"},
+                                   {"active": "high", "timing": "sync"}])  # fmt: skip
+def test_every_access_type_against_a_model(tmp_path, reset):
+    """임의의 읽기·쓰기에 하드웨어 입력을 섞어 모델과 비교한다. 겹치면 하드웨어가 이긴다."""
+    rng = random.Random(5)
+    lines, models = [], {}
+    for n, sw in enumerate(ACCESS):
+        value = rng.randrange(256)
+        models[n] = (sw, Model(sw, 8, value))
+        lines.append(
+            f"      R{n}:\n        offset: 0x{n * 4:03X}\n        fields:\n"
+            f'          F: {{ bits: "11:4", sw: {sw}, reset: 0x{value:X}, '
+            f'attrs: {{ IN: "port:", LOAD: "port activelow:", OUT: "port:" }} }}\n'
+        )
+    project = loads(
+        "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\nmaps:\n  m:\n"
+        "    size: 0x80\n    registers:\n" + "".join(lines)
+    )
+    body = [f"    r{n}_f_load_i = 1;" for n in models]
+    for _ in range(600):
+        n = rng.randrange(len(models))
+        _, model = models[n]
+        load = rng.randrange(256) if rng.random() < 0.3 else None
+        data = rng.getrandbits(32)
+        is_write = rng.random() < 0.6
+        body.append(f"    setup({int(is_write)}, {n * 4}, 32'h{data:08x});")
+        if load is not None:
+            body.append(f"    r{n}_f_i = 8'h{load:02x}; r{n}_f_load_i = 0;")
+        if not is_write:
+            want = model.read() << 4
+            body.append(f'    #1 check("read R{n}", prdata, 32\'h{want:08x});')
+        body.append(f"    finish_access(); r{n}_f_load_i = 1;")
+        model.step((data >> 4) & 255 if is_write else None, not is_write, load)
+        body.append(f'    check("out R{n} {models[n][0]}", r{n}_f_o, 8\'h{model.value:02x});')
+    config = {"port": "rst_n" if reset["active"] == "low" else "rst"} | reset
+    simulate(tmp_path, project, "\n".join(body), reset=config)
+
+
+# ---- 충돌, 나눠 적은 필드, 상수 ------------------------------------------
+@needs_simulator
+def test_hardware_wins_over_a_software_write(tmp_path):
+    project = fields_ip(
+        'A: { bits: "7:0", sw: RW, reset: 0x1, '
+        'attrs: { IN: "port:", LOAD: "port:", OUT: "port:" } }'
+    )
+    simulate(tmp_path, project, """\
+    check("reset", r_a_o, 1);
+    write(0, 8'h55); check("write", r_a_o, 8'h55);
+    setup(1, 0, 8'h66); r_a_i = 8'h77; r_a_load_i = 1; finish_access(); r_a_load_i = 0;
+    check("hardware wins", r_a_o, 8'h77);
+    read(0, 32'h77);""")  # fmt: skip
+
+
+@needs_simulator
+def test_wide_field_has_one_port_and_can_be_referenced(tmp_path):
+    project = loads("""\
+ip: chip
+base: 0
+instances:
+  a: { map: m, offset: 0 }
+maps:
+  m:
+    size: 0x20
+    registers:
+      K0:
+        offset: 0
+        fields: { "key[31:0]": { bits: "31:0", sw: RW, reset: 0x1, attrs: { OUT: "port:" } } }
+      K1:
+        offset: 4
+        fields: { "key[39:32]": { bits: "7:0", sw: RW, reset: 0x2, attrs: { OUT: "port:" } } }
+      S:
+        offset: 8
+        fields:
+          HI: { bits: "7:0", sw: RO, attrs: { IN: "field: S.C2", OUT: "port: seen" } }
+          C: { bits: "11:8", type: constant, sw: RO, reset: 0xA }
+          N: { bits: "15:12", sw: RO, attrs: { IN: "number: 4'h5" } }
+          P: { bits: "16", sw: RW, attrs: { RTZ: true, OUT: "port:" } }
+          C2: { bits: "31:24", sw: RW, reset: 0x9 }
+""")  # fmt: skip
+    simulate(tmp_path, project, """\
+    check("whole reset", key_o, 40'h02_00000001);
+    write(0, 32'hdeadbeef); write(4, 32'h5a);
+    check("whole", key_o, 40'h5a_deadbeef);
+    read(8, 32'h0900_5a09);
+    setup(1, 8, 32'h0301_0000); finish_access();
+    check("pulse", s_p_o, 1);
+    @(negedge pclk); check("returns to zero", s_p_o, 0);
+    @(negedge pclk); check("reference", seen_o, 8'h03);
+    read(32'h1c, 0);""")  # fmt: skip
+    assert ports(sv_regblock(project, "m"))["key_o"] == ("output", 40)
+
+
+ARRAY = [
+    f'"t[{n}][{b}]": {{ bits: "{n * 3 + b}", sw: RW, reset: 0x{int((n, b) in ((0, 0), (0, 2)))}, '
+    'attrs: { MUX: "%s", OUT: "port:" } }'
+    for n in range(3)
+    for b in range(3)
+]
+
+
+@needs_simulator
+def test_array_output_is_registered_and_holds(tmp_path):
+    project = fields_ip(*(x % "port: s[1:0]" for x in ARRAY))
+    simulate(tmp_path, project, """\
+    check("reset value of index 0", t_o, 3'b101);
+    write(0, 9'b110_011_101);
+    @(negedge pclk); check("index 0", t_o, 3'b101);
+    s_i = 1; #1 check("waits for the clock", t_o, 3'b101);
+    @(negedge pclk); check("index 1", t_o, 3'b011);
+    s_i = 3; @(negedge pclk); check("holds when nothing is selected", t_o, 3'b011);
+    s_i = 2; @(negedge pclk); check("index 2", t_o, 3'b110);""")  # fmt: skip
+
+
+@needs_simulator
+def test_two_selectors_pick_one_bit(tmp_path):
+    project = fields_ip(*(x % "port: a[1:0], b[1:0]" for x in ARRAY))
+    simulate(tmp_path, project, """\
+    check("reset", t_o, 1);
+    write(0, 9'b100_000_000);
+    @(negedge pclk); check("0,0", t_o, 0);
+    a_i = 2; b_i = 2; @(negedge pclk); check("2,2", t_o, 1);
+    b_i = 3; @(negedge pclk); check("holds", t_o, 1);""")  # fmt: skip
+
+
+@needs_simulator
+def test_override_changes_only_the_output(tmp_path):
+    override = ', OVR_EN: "port: ov_en", OVR_VAL: "port: ov"'
+    project = fields_ip(
+        *(x.replace(' } }', f'{override} }} }}') % "port: s[1:0]" for x in ARRAY),
+        'P: { bits: "19:16", sw: RW, reset: 0x3, attrs: { OUT: "port:", OVR_EN: "field: R.E", '
+        'OVR_VAL: "field: R.V" } }',
+        'E: { bits: "20", sw: RW }',
+        'V: { bits: "27:24", sw: RW, reset: 0xC }',
+    )  # fmt: skip
+    simulate(tmp_path, project, """\
+    ov_i = 3'b010; ov_en_i = 1; #1 check("no clock needed", t_o, 3'b010);
+    read(0, 32'h0c03_0005);
+    ov_en_i = 0; #1 check("released", t_o, 3'b101);
+    check("plain", r_p_o, 3);
+    write(0, 32'h0c13_0005); check("field override", r_p_o, 4'hc);
+    read(0, 32'h0c13_0005);""")  # fmt: skip
+
+
+@needs_simulator
+def test_other_clock_domain_is_synchronised(tmp_path):
+    project = fields_ip(
+        'A: { bits: "3:0", sw: RW, attrs: { OUT: "port:", CLK: "port: clk_core" } }',
+        'B: { bits: "7:4", sw: RO, attrs: { IN: "port:", CLK: "port: clk_core" } }',
+    )
+    simulate(tmp_path, project, """\
+    write(0, 4'h9); #1;
+    check("not yet", r_a_o, 0);
+    repeat (3) @(posedge clk_core_i); #1 check("crossed", r_a_o, 4'h9);
+    r_b_i = 4'h6; repeat (4) @(negedge pclk);
+    read(0, 32'h69);""")  # fmt: skip
+
+
+# ---- 이름과 오류 ---------------------------------------------------------
+def test_port_names_follow_the_config():
+    project = fields_ip(
+        'A: { bits: "0", sw: RW, attrs: { IN: "port: Data", LOAD: "port:", OUT: "port:" } }'
+    )
+    project.config.rtl = rtl_config(
+        input_affix={"prefix": "i_", "suffix": ""}, output_affix={"prefix": "o_", "suffix": ""},
+        port_name="{name_lower}",
+    )  # fmt: skip
+    names = set(ports(sv_regblock(project, "m")))
+    assert {"i_Data", "i_a_load", "o_a"} <= names
+
+
+def test_only_written_ports_exist():
+    project = fields_ip('A: { bits: "0", sw: RW }')
+    project.config.rtl = rtl_config()
+    assert set(ports(sv_regblock(project, "m"))) == {
+        "pclk", "rst_n", "psel", "penable", "pwrite", "paddr", "pwdata", "prdata", "pready",
+        "pslverr",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("lines", "config", "reason"),
+    [
+        (['A: { bits: "0", sw: RW }'], None, "rtl"),
+        (['A: { bits: "0", sw: RW }'], {"bus": {"protocol": "axi"}}, "axi"),
+        (['A: { bits: "0", sw: RO, attrs: { IN: "number: 2" } }'], {}, "폭"),
+        (['A: { bits: "1:0", sw: RO, attrs: { IN: "field: R.B" } }', 'B: { bits: "4", sw: RW }'],
+         {}, "폭"),
+        (['A: { bits: "0", sw: RW, attrs: { OUT: "port: x" } }',
+          'B: { bits: "1", sw: RW, attrs: { OUT: "port: x" } }'], {}, "x_o"),
+        (['A: { bits: "0", sw: RW, attrs: { CLK: "port: c", OUT: "port:" } }'], {"sync": None},
+         "sync"),
+        ([x % "port: s[0:0]" for x in ARRAY], {}, "s"),
+    ],
+)  # fmt: skip
+def test_impossible_requests_are_errors(lines, config, reason):
+    project = fields_ip(*lines)
+    project.config.rtl = {} if config is None else rtl_config(**config)
+    with pytest.raises(GenError, match=reason):
+        sv_regblock(project, "m")
