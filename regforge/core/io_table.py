@@ -1,6 +1,7 @@
 """엑셀·CSV 가져오기와 내보내기. TUI 사양 11.1, 11.2."""
 
 import csv
+import difflib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -11,8 +12,19 @@ from ruamel.yaml.error import YAMLError
 
 from . import cellfmt, cells, numfmt
 from .attrs import BUILTIN, Registry
-from .io_yaml import regmap_text
-from .model import Field, Instance, Project, ProjectConfig, Register, RegMap, Top, new_uid
+from .io_yaml import bits_of, place_after, quote_value, read_number, regmap_text
+from .model import (
+    Field,
+    Instance,
+    Project,
+    ProjectConfig,
+    Register,
+    RegMap,
+    Top,
+    fitting_size,
+    free_name,
+    new_uid,
+)
 from .ops import IDENT, CellError, parse_attr, parse_bits
 from .validate import split_name
 
@@ -114,12 +126,6 @@ def canonical_label(label: str) -> str:
 
 
 # ==== 맵 만들기 ===========================================================
-def _fitting_size(registers: list[Register]) -> int:
-    """레지스터가 모두 들어가는 가장 작은 2의 거듭제곱."""
-    end = max((r.offset + 4 for r in registers), default=4)
-    return 1 << (end - 1).bit_length()
-
-
 class _Builder:
     """줄을 하나씩 받아 맵을 만들며 문제를 모은다."""
 
@@ -139,8 +145,11 @@ class _Builder:
     def bad(self, row: int, label: str, reason: str) -> None:
         self.problems.append(f"{row}행 {label}: {reason}")
 
-    def user_attrs(self, row: int, extra: dict[str, str]) -> dict[str, Any]:
-        """포맷에 없는 라벨의 값. 공용 설정에 선언된 열이면 그 타입으로 읽는다."""
+    def user_attrs(self, row: int, extra: dict[str, str], keep: bool = False) -> dict[str, Any]:
+        """포맷에 없는 라벨의 값. 공용 설정에 선언된 열이면 그 타입으로 읽는다.
+
+        읽을 수 없으면 문제로 모은다. keep이면 글자 그대로 두어 검사가 알리게 한다.
+        """
         found = {}
         for label, text in extra.items():
             if not text:
@@ -152,7 +161,10 @@ class _Builder:
             try:
                 value = parse_attr(self.registry[key], text)
             except CellError as e:
-                self.bad(row, label, str(e))
+                if keep:
+                    found[key] = text
+                else:
+                    self.bad(row, label, str(e))
                 continue
             if value is not None:
                 found[key] = value
@@ -173,7 +185,7 @@ class _Builder:
             regmap.registers.sort(key=lambda r: r.offset)
             for register in regmap.registers:
                 register.sort_fields()
-            regmap.size = _fitting_size(regmap.registers)
+            regmap.size = fitting_size(regmap.registers)
         top = Top(ip, base, self.instances)
         return Imported(Project(None, ip, top, self.maps, config), self.warnings)
 
@@ -195,7 +207,10 @@ def import_sheet(
     dedupe: bool = False,
     config: ProjectConfig | None = None,
 ) -> Imported:
+    """시트를 읽는다. 읽을 수 없는 칸은 글자 그대로 두고, 표가 아니면 TableError."""
     config = config or ProjectConfig()
+    if base < 0:
+        raise TableError(["base는 음수일 수 없음"])
     labels, body = _table(read_rows(path))
     known = {canonical_label(label) for label in labels if label}
     missing = [x for x in ("Identifier", "Type") if x not in known]
@@ -216,87 +231,135 @@ def import_sheet(
 
 
 class _SheetBuilder(_Builder):
+    """읽을 수 없는 칸은 적힌 글자를 객체의 bad에 두어 연 뒤에 고치게 한다."""
+
     def __init__(self, registry: Registry):
         super().__init__(registry)
         self.map: RegMap | None = None
         self.register: Register | None = None
-        self.resets: list[tuple[int, Register, int]] = []
+        self.resets: list[tuple[Register, str]] = []
+
+    def note(self, row: int, label: str, text: str) -> None:
+        self.warnings.append(f"{row}행 {label}: {text}")
+
+    def kind_of(self, number: int, raw: dict[str, str]) -> tuple[str, str]:
+        """(addressmap | register | field, 필드에 적을 Type). 모르는 Type은 다른 칸으로 짐작한다."""
+        written = raw.get("Type", "")
+        type_ = written.lower()
+        if type_ in ("addressmap", "register"):
+            return type_, ""
+        if type_ in cellfmt.FIELD_TYPES:
+            return "field", type_
+        near = difflib.get_close_matches(type_, ["addressmap", "register", *cellfmt.FIELD_TYPES], 1)
+        kind = near[0] if near and near[0] in ("addressmap", "register") else "register"
+        if raw.get("Position") or raw.get("Access") or not (raw.get("Offset") or near):
+            kind = "field"
+        elif near and near[0] in cellfmt.FIELD_TYPES:
+            kind = "field"
+        if kind == "field" and written:
+            return kind, written  # 틀린 글자를 두면 검사가 알린다
+        read_as = cellfmt.FIELD_TYPES[0] if kind == "field" else kind
+        self.note(number, "Type", f"{written or '비어 있음'} · {read_as}(으)로 읽음")
+        return kind, read_as
 
     def row(self, number: int, raw: dict[str, str]) -> None:
+        kind, type_ = self.kind_of(number, raw)
         values: dict[str, Any] = {}
-        type_ = raw.get("Type", "").lower()
-        try:
-            cellfmt.parse_cell("Type", type_)
-        except ValueError:
-            self.bad(number, "Type", "형식 오류")
-            return
         for label in LABELS:
             try:
-                values[label] = cellfmt.parse_cell(label, raw.get(label, ""), type_)
+                values[label] = cellfmt.parse_cell(label, raw.get(label, ""))
             except ValueError:
-                self.bad(number, label, "형식 오류")
-        name = raw.get("Identifier", "")
-        if not name:
-            self.bad(number, "Identifier", "비어 있음")
-            name = "?"
-        kind = type_ if type_ in _ALLOWED else "field"
+                if label in ("Offset", "Reset Value"):
+                    number = read_number(raw[label], from_table=True)
+                    if number is not None:  # 4K처럼 뜻이 분명한 숫자
+                        values[label] = number
         for label in LABELS:
             if raw.get(label) and label not in _ALLOWED[kind] | {"Identifier", "Type"}:
-                self.warnings.append(f"{number}행 {label}: {type_} 행에서는 쓰지 않아 버림")
+                self.note(number, label, f"{type_ or kind} 행에서는 쓰지 않아 버림")
         extra = {k: v for k, v in raw.items() if k not in LABELS}
-        attrs = self.user_attrs(number, extra)
+        attrs = self.user_attrs(number, extra, keep=True)
         texts = {"title": raw.get("Title", ""), "description": raw.get("Description", "")}
-        getattr(self, f"add_{kind}")(number, name, raw, values, attrs, texts)
+        name = raw.get("Identifier", "")
+        if kind == "addressmap":
+            self.add_addressmap(number, name, raw, values, attrs, texts)
+        elif kind == "register":
+            self.add_register(number, name, raw, values, attrs, texts)
+        else:
+            self.add_field(number, name, type_, raw, values, attrs, texts)
 
     def add_addressmap(self, number, name, raw, values, attrs, texts) -> None:
-        self.unique(number, "Identifier", name, list(self.maps.values()))
-        self.map, self.register = RegMap(name, 0, [], attrs=attrs, **texts), None
-        self.maps[name] = self.map
+        # 맵은 이름으로 찾으므로 비거나 겹치면 다른 이름을 정한다
+        new = free_name(self.maps, name or "map")
+        if new != name:
+            why = f"맵 이름 중복 {name}" if name else "비어 있음"
+            self.note(number, "Identifier", f"{why} · 맵 이름을 {new}(으)로 정함")
+        self.map, self.register = RegMap(new, 0, [], attrs=attrs, **texts), None
+        self.maps[new] = self.map
+        if raw.get("Offset"):
+            self.place(name or new, new, values, raw)
+
+    def place(self, name: str, map_name: str, values: dict, raw: dict[str, str]) -> None:
+        before = self.instances[-1].offset if self.instances else 0
+        offset, bad = self.offset(values, raw, before)
+        self.instances.append(Instance(new_uid(), name, map_name, offset, bad=bad))
+
+    @staticmethod
+    def offset(values: dict, raw: dict[str, str], before: int) -> tuple[int, dict[str, str]]:
         if (offset := values.get("Offset")) is not None:
-            self.instances.append(Instance(new_uid(), name, name, offset))
+            return offset, {}
+        return before, {"OFF": raw.get("Offset", "")}
 
     def add_register(self, number, name, raw, values, attrs, texts) -> None:
         if self.map is None:
-            self.bad(number, "Type", "앞에 addressmap이 없음")
-            self.map = RegMap("?", 0, [])
-        self.unique(number, "Identifier", name, self.map.registers)
-        offset = values.get("Offset")
-        if offset is None and not raw.get("Offset"):
-            self.bad(number, "Offset", "비어 있음")
-        if values.get("Hardware Volatile") is not None:
-            attrs = {"VOL": values["Hardware Volatile"], **attrs}
-        self.register = Register(new_uid(), name, offset or 0, [], attrs=attrs, **texts)
-        self.map.registers.append(self.register)
-        if values.get("Reset Value") is not None:
-            self.resets.append((number, self.register, values["Reset Value"]))
+            new = free_name(self.maps, "map")
+            self.note(number, "Type", f"앞에 addressmap이 없음 · 맵 {new}에 넣음")
+            self.map = self.maps[new] = RegMap(new, 0, [])
+            self.place(new, new, {}, {})
+        siblings = self.map.registers
+        offset, bad = self.offset(values, raw, siblings[-1].offset if siblings else 0)
+        volatile = values.get("Hardware Volatile", raw.get("Hardware Volatile"))
+        if volatile is not None:
+            attrs = {"VOL": volatile, **attrs}
+        self.register = Register(new_uid(), name, offset, [], attrs=attrs, bad=bad, **texts)
+        siblings.append(self.register)
+        if raw.get("Reset Value"):
+            self.resets.append((self.register, raw["Reset Value"]))
 
-    def add_field(self, number, name, raw, values, attrs, texts) -> None:
+    def add_field(self, number, name, type_, raw, values, attrs, texts) -> None:
         if self.register is None:
-            self.bad(number, "Type", "앞에 register가 없음")
-            self.register = Register(new_uid(), "?", 0, [])
-        if name != "reserved":
-            self.unique(number, "Identifier", name, self.register.fields)
-        for label in ("Position", "Access"):
-            if not raw.get(label):
-                self.bad(number, label, "비어 있음")
-        msb, lsb = values.get("Position") or (0, 0)
+            self.note(number, "Type", "앞에 register가 없음 · 이름 없는 레지스터에 넣음")
+            blank = {"title": "", "description": ""}
+            self.add_register(number, "", {}, {}, {}, blank)
+        bad: dict[str, str] = {}
+        bits = bits_of(raw.get("Position", ""))
+        if bits is None:
+            bad["BITS"] = raw.get("Position", "")
+            bits = place_after(self.register.fields, name)
+        if "Reset Value" not in values:
+            bad["RESET"] = raw["Reset Value"]
         found: dict[str, Any] = {}
-        if values.get("Hardware Volatile") is not None:
-            found["VOL"] = values["Hardware Volatile"]
-        if values.get("Return To Zero"):
-            found["RTZ"] = True
+        volatile = values.get("Hardware Volatile", raw.get("Hardware Volatile"))
+        if volatile is not None:
+            found["VOL"] = volatile
+        if to_zero := values.get("Return To Zero", raw.get("Return To Zero")):
+            found["RTZ"] = to_zero
         found |= {_KEY_OF[label]: raw[label] for label in _SIGNALS if raw.get(label)}
+        access = raw.get("Access", "")
         self.register.fields.append(
-            Field(name, msb, lsb, raw.get("Access", "").upper(), raw["Type"].lower(),
-                  values.get("Reset Value"), attrs=found | attrs, **texts)
+            Field(name, *bits, access.upper() if access.upper() in cellfmt.ACCESS else access,
+                  type_, values.get("Reset Value"), attrs=found | attrs, bad=bad, **texts)
         )  # fmt: skip
 
     def check_resets(self) -> None:
-        """register 행의 Reset Value는 필드에서 계산한 값과 같아야 한다."""
-        for number, register, written in self.resets:
-            computed = register.reset or 0
-            if written != computed:
-                self.bad(number, "Reset Value", f"필드에서 계산한 값 0x{computed:X}과 다름")
+        """register 행의 Reset Value가 필드에서 계산한 값과 다르면 확인할 수 있게 남긴다."""
+        for register, written in self.resets:
+            try:
+                same = cellfmt.bin_or_hex(written) == (register.reset or 0)
+            except ValueError:
+                same = False
+            if not same and not any(f.bad for f in register.fields):
+                is_number = read_number(written, from_table=False) is not None
+                register.extra.append(("reset", written if is_number else quote_value(written)))
 
 
 def merge_equal_maps(project: Project) -> None:
@@ -324,11 +387,30 @@ def _user_labels(project: Project) -> dict[str, str]:
     return labels | {k: k for k in sorted(used - set(labels))}
 
 
+def _to_zero(fld: Field) -> str:
+    value = fld.attrs.get("RTZ")
+    return "true" if value is True else value if isinstance(value, str) else ""
+
+
 def sheet_rows(project: Project) -> list[list[str]]:
     """인스턴스(배열은 요소)마다 addressmap 하나로 펼친 시트. 열은 포맷의 라벨 그대로다."""
     missing = [i.name for i in project.top.instances if i.map not in project.maps]
     if missing:
         raise TableError([f"없는 맵을 가리키는 인스턴스: {', '.join(missing)}"])
+    # 시트에 적을 자리가 없는 틀린 값. 나머지 틀린 값은 적힌 그대로 내보낸다
+    lost = [
+        i.name
+        for i in project.top.instances
+        if i.extra or i.bad.keys() - {"OFF"} or i.bad.get("OFF") == ""  # 빈칸은 배치하지 않은 맵
+    ]
+    lost += [m.name for m in project.maps.values() if m.extra]
+    lost += [r.name for m in project.maps.values() for r in m.registers if r.extra]
+    lost += [
+        f.name for m in project.maps.values() for r in m.registers for f in r.fields if f.extra
+    ]
+    if lost or project.top.bad or project.top.extra:
+        names = ", ".join(lost[:3]) or project.name
+        raise TableError([f"시트에 적을 수 없는 값이 있음: {names} · :problems 에서 고치기"])
     users = _user_labels(project)
     header = [*SHEET_ORDER, *users.values()]
     rows = [header]
@@ -341,12 +423,13 @@ def sheet_rows(project: Project) -> list[list[str]]:
                 cells_[label] = cells.attr_text(attrs[key], attr.type if attr else "text")
         rows.append([cells_.get(label, "") for label in header])
 
-    def add_map(name: str, offset: int | None, regmap: RegMap, attrs: dict[str, Any]) -> None:
-        place = "" if offset is None else f"0x{offset:X}"
+    def add_map(name: str, offset: int | str | None, regmap: RegMap, attrs: dict[str, Any]) -> None:
+        place = offset if isinstance(offset, str) else "" if offset is None else f"0x{offset:X}"
         add(regmap.attrs | attrs, Identifier=name, Type="addressmap", Offset=place,
             Title=regmap.title, Description=regmap.description)  # fmt: skip
         for reg in sorted(regmap.registers, key=lambda r: r.offset):
-            add(reg.attrs, Identifier=reg.name, Type="register", Offset=f"0x{reg.offset:X}",
+            offset = reg.bad.get("OFF", f"0x{reg.offset:X}")
+            add(reg.attrs, Identifier=reg.name, Type="register", Offset=offset,
                 Hardware_Volatile=cells.attr_text(reg.attrs.get("VOL"), "enum"),
                 Title=reg.title, Description=reg.description)  # fmt: skip
             for fld in reg.fields:
@@ -355,10 +438,10 @@ def sheet_rows(project: Project) -> list[list[str]]:
                     for label in _SIGNALS
                 }
                 add(fld.attrs, Identifier=fld.name, Type=fld.type,
-                    Position=f"[{cells.bits_text(fld)}]", Access=fld.sw,
+                    Position=fld.bad.get("BITS", f"[{cells.bits_text(fld)}]"), Access=fld.sw,
                     Hardware_Volatile=cells.attr_text(fld.attrs.get("VOL"), "enum"),
-                    Reset_Value="" if fld.reset is None else f"0x{fld.reset:X}",
-                    Return_To_Zero="true" if fld.attrs.get("RTZ") is True else "",
+                    Reset_Value=cells.reset_text(fld),
+                    Return_To_Zero=_to_zero(fld),
                     Title=fld.title, Description=fld.description, **signals)  # fmt: skip
 
     placed = set()
@@ -367,7 +450,8 @@ def sheet_rows(project: Project) -> list[list[str]]:
         placed.add(regmap.name)
         for n in range(inst.dim):
             name = f"{inst.name}_{n}" if inst.dim > 1 else inst.name
-            add_map(name, inst.offset + n * (inst.stride or regmap.size), regmap, inst.attrs)
+            offset = inst.bad.get("OFF", inst.offset + n * (inst.stride or regmap.size))
+            add_map(name, offset, regmap, inst.attrs)
     for regmap in project.maps.values():
         if regmap.name not in placed:
             add_map(regmap.name, None, regmap, {})
@@ -561,6 +645,8 @@ def export_legacy(project: Project, mapping_path: str | Path, path: str | Path) 
 def legacy_rows(project: Project, mapping_path: str | Path) -> list[list[str]]:
     """가져오기 매핑을 거꾸로 적용한 표. 열 순서는 매핑 파일에 적힌 순서다."""
     mapping = _load_mapping(mapping_path)
+    if any(o.bad for m in project.maps.values() for r in m.registers for o in (r, *r.fields)):
+        raise TableError(["읽을 수 없는 값이 있음 · regforge check 로 확인"])
     columns = list(mapping.columns)
     if mapping.keep_rest:
         known = {c.label for c in columns}

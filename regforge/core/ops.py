@@ -13,7 +13,7 @@ from typing import Any
 from . import cellfmt, cells, numfmt
 from .attrs import SIGNAL_TYPES, AttrDef
 from .history import Transaction
-from .model import Field, Instance, Project, Register, RegMap, Top, new_uid
+from .model import Field, Instance, Project, Register, RegMap, Top, free_name, new_uid
 from .tree import Row, field_key
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -138,6 +138,7 @@ def set_cell(project: Project, tx: Transaction, row: Row, key: str, text: str) -
     def put(name: str, value: Any) -> None:
         tx.touch(obj, map_name)
         setattr(obj, name, value)
+        obj.bad.pop(key, None)
 
     match key:
         case "NAME":
@@ -337,13 +338,16 @@ def _shift(project: Project, rows: list[Row], label: str, step: Callable[[Row], 
     ok = 0
     with project.history.record(label) as tx:
         for row, obj in registers + instances:
+            if "OFF" in obj.bad:
+                skipped += 1
+                continue
             offset = max(0, obj.offset + step(row))
             tx.touch(obj, row.map.name if row.kind == "reg" else None)
             obj.offset = offset
             ok += 1
         moved = [(row, fld, step(row)) for row, fld in fields]
         for row, fld, amount in moved:
-            if not (0 <= fld.lsb + amount and fld.msb + amount <= 31):
+            if "BITS" in fld.bad or not (0 <= fld.lsb + amount and fld.msb + amount <= 31):
                 skipped += 1
                 continue
             tx.touch(row.reg, row.map.name)
@@ -384,26 +388,17 @@ def op_seq(project: Project, rows: list[Row], start: int, step: int = 4) -> OpRe
         for n, (row, reg) in enumerate(registers):
             tx.touch(reg, row.map.name)
             reg.offset = start + n * step
+            reg.bad.pop("OFF", None)
         last = numfmt.format_offset(start + (len(registers) - 1) * step)
         text = f"순번 할당 {len(registers)}개 · {numfmt.format_offset(start)}~{last}"
         return done(project, tx, len(registers), 0, text)
 
 
 # ==== 7.6 추가 ============================================================
-def _free_name(taken: set[str], name: str) -> str:
-    """겹치면 _2, _3을 붙인다. 대괄호는 기본 이름 뒤에 그대로 둔다."""
-    if name not in taken:
-        return name
-    base, bracket, rest = name.partition("[")
-    n = 2
-    while f"{base}_{n}{bracket}{rest}" in taken:
-        n += 1
-    return f"{base}_{n}{bracket}{rest}"
-
-
 def _free_offset(regmap: RegMap, start: int) -> int | None:
     """start부터 비어 있는 첫 4바이트 정렬 자리."""
-    used = {o // 4 for r in regmap.registers for o in (r.offset, r.offset + 3)}
+    placed = [r.offset for r in regmap.registers if not r.bad]
+    used = {o // 4 for offset in placed for o in (offset, offset + 3)}
     word = (start + 3) // 4
     while word in used:
         word += 1
@@ -440,7 +435,7 @@ def op_add(project: Project, row: Row) -> OpResult:
         lsb = _free_bits(row.reg, 1)
         if lsb is None:
             return fail("빈 비트가 없음")
-        fld = Field(_free_name({f.name for f in row.reg.fields}, "NEW_F"), lsb, lsb, "RW")
+        fld = Field(free_name({f.name for f in row.reg.fields}, "NEW_F"), lsb, lsb, "RW")
         with project.history.record("필드 추가") as tx:
             tx.touch(row.reg, row.map.name)
             row.reg.fields = [*row.reg.fields, fld]
@@ -451,7 +446,7 @@ def op_add(project: Project, row: Row) -> OpResult:
     offset = _free_offset(row.map, row.reg.offset + 4 if row.kind == "reg" else 0)
     if offset is None:
         return fail("맵에 빈 자리가 없음 · SIZE 를 늘리거나 앞쪽을 정리")
-    name = _free_name({r.name for r in row.map.registers}, "NEW_REG")
+    name = free_name({r.name for r in row.map.registers}, "NEW_REG")
     reg = Register(new_uid(), name, offset, [Field("DATA", 31, 0, "RW", reset=0)])
     with project.history.record("레지스터 추가") as tx:
         tx.touch(row.map, row.map.name)
@@ -505,7 +500,7 @@ def _rename_groups(regmap: RegMap, fields: list[Field]) -> None:
     for fld in fields:
         base, bracket, rest = fld.name.partition("[")
         if bracket and base in taken:
-            new = renamed.setdefault(base, _free_name(taken | set(renamed.values()), base))
+            new = renamed.setdefault(base, free_name(taken | set(renamed.values()), base))
             fld.name = f"{new}[{rest}"
 
 
@@ -526,8 +521,9 @@ def op_paste(project: Project, row: Row, clip: Clip) -> OpResult:
                 offset = _free_offset(row.map, start)
                 if offset is None:
                     continue
-                reg.name = _free_name({r.name for r in row.map.registers}, reg.name)
+                reg.name = free_name({r.name for r in row.map.registers}, reg.name)
                 reg.offset, start = offset, offset + 4
+                reg.bad.pop("OFF", None)
                 row.map.registers = [*row.map.registers, reg]
                 cursor = cursor or f"{parent}#r{reg.uid}"
                 placed += 1
@@ -543,7 +539,7 @@ def op_paste(project: Project, row: Row, clip: Clip) -> OpResult:
                 continue
             fld.msb, fld.lsb = lsb + fld.width - 1, lsb
             if fld.name != RESERVED:
-                fld.name = _free_name({f.name for f in row.reg.fields}, fld.name)
+                fld.name = free_name({f.name for f in row.reg.fields}, fld.name)
             row.reg.fields = [*row.reg.fields, fld]
             cursor = cursor or f"{parent}#r{row.reg.uid}.{field_key(fld)}"
             placed += 1
@@ -642,6 +638,45 @@ def op_newmap(project: Project, name: str, size: int) -> OpResult:
         tx.touch(project)
         project.maps = {**project.maps, name: RegMap(name, size, [])}
     return OpResult(1, 0, f"맵 추가 {name} · :inst {name} 이름 으로 배치")
+
+
+def op_rename_map(project: Project, row: Row, name: str) -> OpResult:
+    """맵 정의의 이름을 바꾼다. 그 맵을 쓰는 인스턴스도 함께 바꾼다."""
+    regmap = row.map
+    if regmap is None:
+        return fail("맵 안의 행에서 쓸 수 있음 · 형식: :renmap 새이름")
+    if not IDENT.fullmatch(name):
+        return fail(f"이름 형식 오류 {name}")
+    if name in project.maps or name == project.top.name:
+        return fail(f"이름 중복 {name}")
+    old = regmap.name
+    with project.history.record(f"맵 이름 {name}") as tx:
+        tx.touch(project)
+        tx.touch(regmap, name)
+        regmap.name = name
+        project.maps = {m.name: m for m in project.maps.values()}
+        for inst in project.top.instances:
+            if inst.map == old:
+                tx.touch(inst)
+                inst.map = name
+        return OpResult(1, 0, f"맵 이름 {old} → {name}", touched_maps=set(tx.maps))
+
+
+# ==== 쓸 수 없는 키 =======================================================
+def op_drop_keys(project: Project, rows: list[Row]) -> OpResult:
+    """파일에 있던 쓸 수 없는 키를 지운다. 인스턴스 행이면 그 맵의 것도 지운다."""
+    count = 0
+    with project.history.record("쓸 수 없는 키 지우기") as tx:
+        for row in rows:
+            own = row.field or row.reg
+            for obj in [own] if own else [row.inst or project.top, row.map]:
+                if obj is not None and obj.extra:
+                    tx.touch(obj, None if isinstance(obj, Instance | Top) else row.map.name)
+                    count += len(obj.extra)
+                    obj.extra = []
+        if count:
+            return done(project, tx, count, 0, f"쓸 수 없는 키 {count}개 지움")
+    return fail("이 행에는 쓸 수 없는 키가 없음")
 
 
 ROW_OPS = {op_shift, op_shift_by}

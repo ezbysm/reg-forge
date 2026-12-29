@@ -130,6 +130,8 @@ class RegForgeApp(App, inherit_bindings=False):
         self.grid.focus()
         self.call_after_refresh(self.refresh_all)
         self.set_interval(AUTOSAVE_SECONDS, self.autosave)
+        if self.session.issues.unread:
+            self.say(f"{self.session.project.path.name}{self.unread_note()}", "error")
         self.offer_recovery()
 
     def on_resize(self) -> None:
@@ -1129,17 +1131,20 @@ class RegForgeApp(App, inherit_bindings=False):
             return
         try:
             project = projects.load(path, self.config_path)
-        except (LoadError, OSError, UnicodeError) as e:
-            reason = "UTF-8이 아님" if isinstance(e, UnicodeError) else e
-            self.say(
-                f"{path.name} · 열 수 없음 · {getattr(e, 'strerror', None) or reason}", "error"
-            )
+        except (LoadError, OSError) as e:
+            reason = getattr(e, "strerror", None) or e
+            self.say(f"{path.name} · 열 수 없음 · {reason}", "error")
             return
         if old.path:
             autosave.discard(old)
         self.open_project(project)
-        self.say(f"{project.path.name} · 열었음")
+        self.say(f"{project.path.name} · 열었음{self.unread_note()}")
         self.offer_recovery()
+
+    def unread_note(self) -> str:
+        """파일의 틀린 곳을 그대로 두고 열었다는 알림."""
+        count = self.session.issues.unread
+        return f" · 읽지 못한 곳 {count}개 · :problems 로 고치기" if count else ""
 
     def reload(self) -> None:
         project = self.session.project
@@ -1153,7 +1158,7 @@ class RegForgeApp(App, inherit_bindings=False):
             return
         autosave.discard(project)
         self.open_project(fresh)
-        self.say(f"다시 읽음 · {fresh.path.name}")
+        self.say(f"다시 읽음 · {fresh.path.name}{self.unread_note()}")
 
     def open_project(self, project: Project) -> None:
         saved = UiState.load(project.path, project.name)
@@ -1214,7 +1219,10 @@ class RegForgeApp(App, inherit_bindings=False):
         self.say(f"{out.name} · 내보냄 · 맵 {len(project.maps)}")
 
     def import_csv(self, file: str, name: str | None = None, base: int = 0) -> None:
-        """시트로 새 IP 파일을 만들어 연다. 지금 IP 파일은 건드리지 않는다."""
+        """시트로 새 IP 파일을 만들어 연다. 지금 IP 파일은 건드리지 않는다.
+
+        읽을 수 없는 칸은 글자 그대로 저장되고, 연 뒤에 화면에서 고친다.
+        """
         old, source = self.session.project, self._beside_ip(file)
         name = name or source.stem
         out = self._beside_ip(f"{name}.reg.yaml")
@@ -1248,7 +1256,7 @@ class RegForgeApp(App, inherit_bindings=False):
         issues = self.session.issues
         self.say(f"{out.name} · 만들어 열었음 · 오류 {issues.errors} · 경고 {issues.warnings}")
         if result.warnings:
-            title = f"불러오며 버린 값 {len(result.warnings)}개"
+            title = f"불러오며 바꾸거나 버린 것 {len(result.warnings)}개"
             self.push_screen(ListScreen(title, result.warnings))
 
     # ==== 생성 ============================================================

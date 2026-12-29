@@ -2,6 +2,7 @@
 
 import itertools
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,23 @@ def _trivia() -> Any:
     return field(default_factory=dict, repr=False, compare=False, kw_only=True)
 
 
+class Broken:
+    """표로 읽을 수 없지만 고칠 수 있게 남겨 둔 것이 있는 객체."""
+
+    bad: dict[str, str]  # 열 키 → 적힌 그대로의 글자. ""는 빠진 값. 정식 필드에는 임시값이 있다
+    extra: list[tuple[str, str]]  # 쓸 수 없는 키와 겹친 키. (키, YAML로 적은 값)
+
+
+def _bad() -> Any:
+    return field(default_factory=dict, repr=False, kw_only=True)
+
+
+def _extra() -> Any:
+    return field(default_factory=list, repr=False, kw_only=True)
+
+
 @dataclass
-class Field:
+class Field(Broken):
     name: str  # 식별자 + 선택적 [번호]…[구간]. reserved 말고는 레지스터 안에서 유일
     msb: int
     lsb: int
@@ -46,6 +62,8 @@ class Field:
     description: str = ""
     attrs: dict[str, Any] = field(default_factory=dict)
     trivia: Trivia = _trivia()
+    bad: dict[str, str] = _bad()
+    extra: list[tuple[str, str]] = _extra()
 
     @property
     def width(self) -> int:
@@ -58,7 +76,7 @@ class Field:
 
 
 @dataclass
-class Register:
+class Register(Broken):
     uid: int
     name: str
     offset: int
@@ -67,6 +85,8 @@ class Register:
     description: str = ""
     attrs: dict[str, Any] = field(default_factory=dict)
     trivia: Trivia = _trivia()
+    bad: dict[str, str] = _bad()
+    extra: list[tuple[str, str]] = _extra()
 
     def sort_fields(self) -> None:
         self.fields.sort(key=lambda f: f.lsb)
@@ -91,7 +111,7 @@ class Register:
 
 
 @dataclass
-class Instance:
+class Instance(Broken):
     uid: int
     name: str
     map: str
@@ -100,10 +120,12 @@ class Instance:
     stride: int = 0  # 0이면 대상 맵의 size
     attrs: dict[str, Any] = field(default_factory=dict)
     trivia: Trivia = _trivia()
+    bad: dict[str, str] = _bad()
+    extra: list[tuple[str, str]] = _extra()
 
 
 @dataclass
-class RegMap:
+class RegMap(Broken):
     name: str
     size: int
     registers: list[Register]
@@ -111,10 +133,12 @@ class RegMap:
     description: str = ""
     attrs: dict[str, Any] = field(default_factory=dict)
     trivia: Trivia = _trivia()
+    bad: dict[str, str] = _bad()
+    extra: list[tuple[str, str]] = _extra()
 
 
 @dataclass
-class Top:
+class Top(Broken):
     name: str
     base: int
     instances: list[Instance]
@@ -122,6 +146,8 @@ class Top:
     description: str = ""
     attrs: dict[str, Any] = field(default_factory=dict)
     trivia: Trivia = _trivia()
+    bad: dict[str, str] = _bad()
+    extra: list[tuple[str, str]] = _extra()
 
 
 @dataclass
@@ -142,6 +168,16 @@ class ProjectConfig:
 
 
 @dataclass
+class Repair:
+    """열면서 프로그램이 고친 것. 저장할 때까지 오류로 알린다."""
+
+    id: str
+    obj: Any
+    path: str
+    message: str
+
+
+@dataclass
 class Project:
     path: Path | None
     name: str
@@ -151,6 +187,7 @@ class Project:
     tail: list[str] = field(default_factory=list, repr=False, compare=False)  # 파일 끝의 주석
     saved_text: str | None = field(default=None, repr=False, compare=False)
     disk_stamp: tuple[int, int] | None = field(default=None, repr=False, compare=False)
+    repairs: list[Repair] = field(default_factory=list, repr=False, compare=False)
     history: History = field(default_factory=History, repr=False, compare=False)
 
     def address(self, instance: Instance, register: Register | None = None, index: int = 0) -> int:
@@ -178,3 +215,21 @@ class Project:
             field=field_name,
             _field=f"_{field_name}" if fld else "",
         )
+
+
+def fitting_size(registers: Iterable[Register]) -> int:
+    """레지스터가 모두 들어가는 가장 작은 2의 거듭제곱."""
+    end = max((r.offset + 4 for r in registers), default=4)
+    return 1 << (end - 1).bit_length()
+
+
+def free_name(taken: Iterable[str], name: str) -> str:
+    """겹치면 _2, _3을 붙인다. 대괄호는 기본 이름 뒤에 그대로 둔다."""
+    taken = set(taken)
+    if name not in taken:
+        return name
+    base, bracket, rest = name.partition("[")
+    n = 2
+    while f"{base}_{n}{bracket}{rest}" in taken:
+        n += 1
+    return f"{base}_{n}{bracket}{rest}"

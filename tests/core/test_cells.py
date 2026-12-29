@@ -1,6 +1,7 @@
-from helpers import row, small_session
+from helpers import fields_ip, row, small_session
 
 from regforge.core.cells import cell
+from regforge.core.session import Session
 
 s = small_session("uart0", "uart0#CTRL", "uart0#STATUS", "timer", "timer[1]", "dma_ch")
 
@@ -66,3 +67,13 @@ def test_check_column():
     assert show("uart0", "CHK")[0] == "! 내부 1"
     assert show("uart0#CTRL", "CHK")[0] == ""
     assert show("uart0#FIFO_LVL", "CHK")[0] == "E 필드 1"
+
+
+def test_values_that_cannot_be_used_are_marked():
+    line = 'A: { bits: "x", sw: R/W, type: odd, reset: 0xG }'
+    session = Session(fields_ip(line))
+    session.open_all()
+    last = session.rows[-1]
+    for key, text in (("BITS", "x"), ("SW", "R/W"), ("TYPE", "odd"), ("RESET", "0xG")):
+        assert cell(session, last, key) == (text, False, True)
+    assert cell(session, last, "W").text == "" and not cell(session, last, "NAME").bad

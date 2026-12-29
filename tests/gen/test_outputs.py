@@ -128,12 +128,31 @@ def test_export_import_and_sample_commands(ip_file, tmp_path, capsys):
     assert projects.load(big).name == "soc_top"
 
 
-def test_failed_import_lists_the_problems_and_writes_nothing(tmp_path, capsys):
+def test_import_of_what_is_not_a_sheet_writes_nothing(tmp_path, capsys):
     sheet = tmp_path / "s.csv"
-    sheet.write_text("Identifier,Type\nx,register\ny,odd\n", encoding="utf-8")
+    sheet.write_text("Identifier,SW,OUT\nx,RW,\n", encoding="utf-8")
     assert cli.main(["import", str(sheet), "--out", str(tmp_path / "o.reg.yaml")]) == 1
-    err = capsys.readouterr().err
-    assert "2행" in err and "3행" in err and not (tmp_path / "o.reg.yaml").exists()
+    assert "Type" in capsys.readouterr().err and not (tmp_path / "o.reg.yaml").exists()
+
+
+def test_import_keeps_wrong_cells_but_nothing_is_generated_from_them(tmp_path, capsys):
+    sheet, out = tmp_path / "s.csv", tmp_path / "o.reg.yaml"
+    sheet.write_text("Identifier,Type,Offset\nm,addressmap,0x0\nR,register,0xZZ\n", "utf-8")
+    assert cli.main(["import", str(sheet), "--out", str(out)]) == 0
+    assert "오류 1" in capsys.readouterr().out and "offset: 0xZZ" in out.read_text("utf-8")
+    (tmp_path / "regforge.yaml").write_text("outputs: [{ kind: c_header, out: a.h }]\n")
+    assert cli.main(["check", str(out)]) == 1
+    assert "E-BAD-VALUE" in capsys.readouterr().out
+    assert cli.main(["gen", str(out)]) == 1 and not (tmp_path / "a.h").exists()
+
+
+def test_renamed_maps_stop_the_generator_until_saved(tmp_path):
+    path = tmp_path / "chip.reg.yaml"
+    maps = "maps:\n  m: { size: 4 }\n  m: { size: 4 }\n"
+    path.write_text(f"ip: chip\nbase: 0\n{maps}", encoding="utf-8")
+    (tmp_path / "regforge.yaml").write_text("outputs: [{ kind: csv, out: a.csv }]\n")
+    with pytest.raises(GenError, match="오류 1개"):
+        generate(projects.load(path))
 
 
 def test_every_csv_uses_the_same_reference_columns(ip_file, tmp_path):

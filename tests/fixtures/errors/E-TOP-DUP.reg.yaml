@@ -2,6 +2,7 @@ ip: chip
 base: 0x000
 instances:
   a: { map: m, offset: 0x000 }
+  b: { map: chip, offset: 0x040 }
 maps:
   m:
     size: 0x40

@@ -3,9 +3,7 @@ from helpers import ERRORS, SMALL, fields_ip
 
 from regforge.core import project as projects
 from regforge.core.io_yaml import LoadError, loads
-from regforge.core.validate import RULES, validate
-
-LOAD_RULES = {"E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP"}
+from regforge.core.validate import FIXED_RULES, RULES, validate
 
 
 def ids(project):
@@ -18,19 +16,14 @@ def test_rule_table_matches_the_spec():
     spec = (SMALL.parents[3] / "regforge-tui-spec.html").read_text(encoding="utf-8")
     part = spec[spec.index('id="s10-2"') : spec.index('id="s10-3"')]
     table = re.findall(r"<tr>\s*<td>(?:<[^>]+>)?([EW]-[A-Z0-9-]+)", part)
-    assert len(table) == 33
-    assert set(RULES) | LOAD_RULES == set(table)
+    assert len(table) == 35
+    assert set(RULES) == set(table)
 
 
 @pytest.mark.parametrize("path", sorted(ERRORS.glob("*.yaml")), ids=lambda p: p.name[:-9])
 def test_each_rule_has_a_file_that_triggers_only_it(path):
     rule = path.name.removesuffix(".reg.yaml")
     text = path.read_text(encoding="utf-8")
-    if rule in LOAD_RULES:
-        with pytest.raises(LoadError) as info:
-            loads(text)
-        assert info.value.id == rule
-        return
     issues = validate(loads(text)).all
     assert {i.id for i in issues} == {rule}
     assert {i.level for i in issues} == {"error" if rule[0] == "E" else "warning"}
@@ -141,9 +134,10 @@ def test_levels_can_be_changed_or_turned_off():
     assert (issues.errors, issues.warnings) == (1, 1)
 
 
-def test_load_rejection_rules_cannot_be_configured(tmp_path):
-    (tmp_path / "regforge.yaml").write_text("checks: { E-DUP-NAME: off }\n", encoding="utf-8")
-    with pytest.raises(LoadError, match="E-DUP-NAME"):
+@pytest.mark.parametrize("rule", FIXED_RULES)
+def test_rules_for_broken_files_cannot_be_configured(tmp_path, rule):
+    (tmp_path / "regforge.yaml").write_text(f"checks: {{ {rule}: off }}\n", encoding="utf-8")
+    with pytest.raises(LoadError, match=rule):
         projects.load_config(tmp_path / "regforge.yaml")
 
 
@@ -169,3 +163,34 @@ def test_revalidating_changed_maps_equals_full_validation():
     partial = validate(project, previous=first, changed={"timer_map"})
     assert [vars(i) for i in partial.all] == [vars(i) for i in validate(project).all]
     assert partial.errors == 2
+
+
+def test_unread_values_do_not_trigger_other_rules():
+    """임시값으로 겹침이나 범위를 따지지 않는다."""
+    head = "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0 }\n  b: { map: m, offset: x }\n"
+    text = head + (
+        "maps:\n  m:\n    size: big\n    registers:\n"
+        "      R:\n        offset: 0\n        fields:\n"
+        '          A: { bits: "0", sw: RW }\n          "k[3:0]": { bits: "?", sw: RW }\n'
+        '      S: { offset: x, fields: { B: { bits: "0", sw: RW } } }\n'
+    )
+    issues = validate(loads(text))
+    assert [(i.id, i.path) for i in issues.all] == [
+        ("E-BAD-VALUE", "chip/b"),
+        ("E-BAD-VALUE", "m"),
+        ("E-BAD-VALUE", "m/R.k[3:0]"),
+        ("E-BAD-VALUE", "m/S"),
+    ]
+    assert issues.unread == 4
+
+
+def test_declared_columns_check_their_type(tmp_path):
+    config = "columns: [{ key: DEPTH, levels: R, type: int }]\n"
+    (tmp_path / "regforge.yaml").write_text(config, encoding="utf-8")
+    text = (
+        "ip: chip\nbase: 0\nmaps:\n"
+        "  m: { size: 4, registers: { R: { offset: 0, attrs: { DEPTH: %s } } } }\n"
+    )
+    loaded = projects.load_config(tmp_path / "regforge.yaml")
+    assert "E-VALUE-FORMAT" not in ids(loads(text % "8", loaded))
+    assert "E-VALUE-FORMAT" in ids(loads(text % "deep", loaded))

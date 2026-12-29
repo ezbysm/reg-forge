@@ -16,6 +16,7 @@ _SESSION_ONLY = {
     "tail",
     "saved_text",
     "disk_stamp",
+    "repairs",
     "history",
 }  # Project에서 되돌리지 않는 것
 # IP 이름은 파일을 저장하며 정한다. 경로처럼 실행 취소로 되돌리지 않는다

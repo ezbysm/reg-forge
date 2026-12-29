@@ -88,6 +88,8 @@ COMMANDS = [
     ("seq START [STEP]", "오프셋 순번 할당"),
     ("inst MAP NAME [@auto|@ADDR] [dim=N stride=X]", "인스턴스 추가"),
     ("newmap NAME SIZE", "빈 맵 정의 만들기"),
+    ("renmap NAME", "현재 맵의 이름 바꾸기. 쓰는 인스턴스도 함께 바뀜"),
+    ("dropkeys", "선택(없으면 현재 행)에서 쓸 수 없는 키 지우기"),
     ("view NAME", "뷰 전환"),
     ("check", "검사를 다시 하고 요약"),
     ("problems", "문제 목록"),

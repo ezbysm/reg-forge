@@ -125,17 +125,33 @@ async def test_import_stops_when_something_would_be_lost(running, ip_file):
     assert not (ip_file.parent / "chip.reg.yaml").exists()
 
 
-async def test_import_lists_every_problem_and_creates_nothing(running, folder):
-    (folder / "bad.csv").write_text("Identifier,Type\nx,register\ny,odd\n", encoding="utf-8")
+async def test_import_of_what_is_not_a_sheet_creates_nothing(running, folder):
+    (folder / "bad.csv").write_text("Identifier,SW\nx,RW\n", encoding="utf-8")
     async with running() as d:
         await d.command("import bad.csv")
-        text = "\n".join(d.app.screen.text_lines)
-        assert "2행" in text and "3행" in text
+        assert "Type" in "\n".join(d.app.screen.text_lines)
         await d.press("<esc>")
         assert d.session.project.name == "soc_top"
         await d.command("import missing.csv")
         assert d.app.message_level == "error" and "내부 오류" not in d.message
     assert not (folder / "bad.reg.yaml").exists()
+
+
+async def test_import_opens_wrong_cells_to_be_fixed(running, folder):
+    text = SHEET.replace("0x0,,,제어", "10,,,제어", 1).replace("[0],RW", "[x],R/W", 1)
+    (folder / "chip.csv").write_text(text, encoding="utf-8")
+    async with running() as d:
+        await d.command("import chip.csv")
+        assert "오류 3" in d.message and len(d.app.screen_stack) == 1
+        await d.go("uart0#CTRL.EN", "BITS")
+        assert "[x]" in d.line("EN") and "R/W" in d.line("EN")
+        await d.press("c", "0", "<enter>")
+        await d.command("set SW=RW")
+        await d.go("uart0#CTRL", "OFF")
+        await d.press("c", "0x0", "<enter>")
+        assert d.session.issues.errors == 0
+        await d.command("w")
+    assert projects.load(folder / "chip.reg.yaml").maps["uart0"].registers[0].offset == 0
 
 
 @pytest.mark.parametrize("file", ["uart0.csv", "my-chip.csv"])

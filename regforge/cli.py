@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .core import numfmt
 from .core import project as projects
-from .core.io_yaml import LoadError, dumps
+from .core.io_yaml import LoadError, dumps, loads
 from .core.model import Project, ProjectConfig, Top
 from .core.ops import IDENT
 from .core.sample import DEFAULT_REGS, make_sample
@@ -122,7 +122,9 @@ def cmd_import(args: argparse.Namespace) -> int:
             )
         else:
             result = io_table.import_sheet(args.source, name, base or 0, args.dedupe, config)
-        projects.write_atomically(out, dumps(result.project))
+        text = dumps(result.project)
+        project = loads(text, config)  # 파일을 다시 열었을 때와 같은 오류를 알린다
+        projects.write_atomically(out, text)
     except io_table.TableError as e:
         for problem in e.problems:
             print(f"{args.source}: {problem}", file=sys.stderr)
@@ -131,9 +133,9 @@ def cmd_import(args: argparse.Namespace) -> int:
         return _fail(f"{args.source} · 가져오지 못함 · {_reason(e)}")
     for warning in result.warnings:
         _say(f"{args.source}: 경고 {warning}")
-    issues = validate(result.project)
-    registers = sum(len(m.registers) for m in result.project.maps.values())
-    _say(f"{out} · 맵 {len(result.project.maps)} · 레지스터 {registers} · "
+    issues = validate(project)
+    registers = sum(len(m.registers) for m in project.maps.values())
+    _say(f"{out} · 맵 {len(project.maps)} · 레지스터 {registers} · "
          f"오류 {issues.errors} · 경고 {issues.warnings}")  # fmt: skip
     return 0
 

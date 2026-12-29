@@ -10,6 +10,10 @@ from .model import Field, Instance, Project, Register, RegMap
 LEVELS = {"top": "I", "inst": "I", "arr": "I", "elem": "I", "reg": "R", "field": "F"}
 
 
+_by_offset = attrgetter("offset")
+_by_lsb = attrgetter("lsb")
+
+
 @dataclass(slots=True)
 class Row:
     key: str  # 접기와 커서 복원에 쓰는 이름(8.2)
@@ -40,6 +44,25 @@ class Matcher(Protocol):
 
 def field_key(fld: Field) -> str:
     return f"reserved@{fld.lsb}" if fld.name == "reserved" else fld.name
+
+
+def _unique(keys: list[str]) -> list[str]:
+    """겹친 이름은 뒤에 ~2, ~3을 붙여 행마다 다른 키를 갖게 한다."""
+    if len(set(keys)) == len(keys):
+        return keys
+    seen: dict[str, int] = {}
+    found = []
+    for key in keys:
+        seen[key] = seen.get(key, 0) + 1
+        found.append(f"{key}~{seen[key]}" if seen[key] > 1 else key)
+    return found
+
+
+def instance_keys(project: Project) -> list[tuple[str, Instance]]:
+    """(행 키, 인스턴스). 화면에 보이는 순서."""
+    instances = sorted(project.top.instances, key=_by_offset)
+    keys = _unique([f"{project.top.name}/{i.name}" for i in instances])
+    return list(zip(keys, instances, strict=True))
 
 
 def register_key(parent: str, register: Register) -> str:
@@ -73,10 +96,6 @@ def label(row: Row) -> str:
     return f"{row.inst.name}{suffix} : {row.inst.map}"
 
 
-_by_offset = attrgetter("offset")
-_by_lsb = attrgetter("lsb")
-
-
 def build_rows(
     project: Project, opened: Collection[str], matcher: Matcher | None = None
 ) -> list[Row]:
@@ -91,19 +110,23 @@ def build_rows(
 
     def add_map(parent: str, depth: int, inst: Instance, index: int, regmap: RegMap) -> None:
         for register in children[regmap.name]:
-            fields, forced = register.fields, False
+            shown_fields, forced = None, False
             if matcher is not None:
                 shown, matched = matcher.match(inst, index, parent, regmap, register)
                 if not shown:
                     continue
                 if matched is not None:
-                    fields, forced = matched, True
+                    shown_fields, forced = {id(f) for f in matched}, True
             key = register_key(parent, register)
             rows.append(Row(key, "reg", depth, inst, index, regmap, register))
             if forced or key in opened:
-                for fld in sorted(fields, key=_by_lsb):
-                    fkey = f"{key}.{field_key(fld)}"
-                    rows.append(Row(fkey, "field", depth + 1, inst, index, regmap, register, fld))
+                fields = sorted(register.fields, key=_by_lsb)
+                for name, fld in zip(_unique([field_key(f) for f in fields]), fields, strict=True):
+                    if shown_fields is None or id(fld) in shown_fields:
+                        fkey = f"{key}.{name}"
+                        rows.append(
+                            Row(fkey, "field", depth + 1, inst, index, regmap, register, fld)
+                        )
 
     def add(row: Row, fill) -> None:
         """행을 넣고 열려 있으면 자식을 채운다. 필터 중에는 자식이 없으면 행도 뺀다."""
@@ -116,8 +139,7 @@ def build_rows(
         elif row.key in opened:
             fill()
 
-    for inst in sorted(top.instances, key=_by_offset):
-        key = f"{top.name}/{inst.name}"
+    for key, inst in instance_keys(project):
         regmap = project.maps.get(inst.map)
         if regmap is None:
             if matcher is None:
@@ -141,8 +163,7 @@ def all_open(project: Project) -> set[str]:
     """zR: 자식을 가질 수 있는 모든 행의 키."""
     top = project.top.name
     opened = {top}
-    for inst in project.top.instances:
-        key = f"{top}/{inst.name}"
+    for key, inst in instance_keys(project):
         opened.add(key)
         regmap = project.maps.get(inst.map)
         elements = [key] if inst.dim == 1 else [f"{key}[{n}]" for n in range(inst.dim)]

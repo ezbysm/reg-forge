@@ -11,7 +11,7 @@ from helpers import SMALL
 from regforge.core import cellfmt, io_table
 from regforge.core import project as projects
 from regforge.core.io_table import TableError
-from regforge.core.io_yaml import dumps
+from regforge.core.io_yaml import dumps, loads
 from regforge.core.validate import validate
 
 HEADER = [
@@ -162,30 +162,89 @@ def test_text_that_looks_like_a_formula_stays_text(tmp_path):
     assert cells and all(c.data_type == "s" for c in cells)
 
 
+def opened(tmp_path, rows):
+    """시트를 가져와 저장했다가 다시 연 프로젝트와 그 오류, 알림."""
+    result = io_table.import_sheet(write_csv(tmp_path / "a.csv", rows), "chip", 0)
+    text = dumps(result.project)
+    project = loads(text)
+    assert dumps(project) == text
+
+    def found(p):
+        return [(i.path, i.message) for i in validate(p).all if i.level == "error"]
+
+    assert found(project) == found(result.project)
+    return project, found(project), result.warnings
+
+
 @pytest.mark.parametrize(
-    ("at", "changes", "message"),
+    ("at", "changes", "path", "message", "shown"),
     [
-        (3, {"mux": "port: a"}, "4행 Mux Selection: 형식 오류"),
-        (3, {"pos": "[0:1]"}, "4행 Position: 형식 오류"),
-        (3, {"sw": "R/W"}, "4행 Access: 형식 오류"),
-        (2, {"off": "12"}, "3행 Offset: 형식 오류"),
-        (2, {"reset": "0x40"}, "3행 Reset Value: 필드에서 계산한 값 0x41과 다름"),
+        (3, {"mux": "port: a"}, "uart/CTRL.EN", "형식 오류 MUX", "MUX: "),
+        (3, {"pos": "[x]"}, "uart/CTRL.EN", "형식 오류 BITS", 'bits: "[x]"'),
+        (3, {"pos": " "}, "uart/CTRL.EN", "BITS 없음", "EN: { sw: RW"),
+        (3, {"sw": "R/W"}, "uart/CTRL.EN", "접근 타입 오류", "sw: R/W"),
+        (3, {"reset": "1"}, "uart/CTRL.EN", "형식 오류 RESET", 'reset: "1"'),
+        (3, {"vol": "maybe"}, "uart/CTRL.EN", "형식 오류 VOL", "VOL: maybe"),
+        (3, {"rtz": "maybe"}, "uart/CTRL.EN", "형식 오류 RTZ", "RTZ: maybe"),
+        (2, {"off": "12"}, "uart/CTRL", "형식 오류 OFF", 'offset: "12"'),
+        (2, {"off": " "}, "uart/CTRL", "OFF 없음", "CTRL:"),
+        (2, {"reset": "0x40"}, "uart/CTRL", "레지스터 리셋 0x40", "reset: 0x40"),
+        (1, {"off": "zz"}, "chip/uart", "형식 오류 OFF", "offset: zz"),
     ],
 )
-def test_unreadable_cells_are_reported_with_their_place(tmp_path, at, changes, message):
-    with pytest.raises(TableError) as info:
-        io_table.import_sheet(write_csv(tmp_path / "a.csv", edited(at, **changes)), "chip", 0)
-    assert info.value.problems == [message]
+def test_unreadable_cells_are_kept_as_written(tmp_path, at, changes, path, message, shown):
+    project, errors, _ = opened(tmp_path, edited(at, **changes))
+    assert path in [p for p, _ in errors]
+    assert any(p == path and message in m for p, m in errors), errors
+    assert shown in dumps(project)
 
 
-def test_all_problems_are_reported_together(tmp_path):
+def test_all_problems_are_kept_together(tmp_path):
     rows = edited(3, sw="R/W")
     rows[4] = line("status", "EN", pos="x", sw="RO")
-    rows.append(line("wat", "X"))
-    with pytest.raises(TableError) as info:
-        io_table.import_sheet(write_csv(tmp_path / "a.csv", rows), "chip", 0)
-    assert len(info.value.problems) == 4
-    assert any("5행 Identifier: 이름 중복 EN" in p for p in info.value.problems)
+    rows.append(line("wat", "X", pos="0", sw="RO"))
+    _, errors, _ = opened(tmp_path, rows)
+    messages = [m for _, m in errors]
+    assert messages.count("이름 중복 EN") == 2
+    assert {"접근 타입 오류", "형식 오류 BITS", "허용 값 아님"} <= set(messages)
+
+
+@pytest.mark.parametrize(
+    ("rows", "note", "maps"),
+    [
+        ([HEADER, line("register", "R", off="0x0")], "앞에 addressmap이 없음", {"map": ["R"]}),
+        ([HEADER, SHEET[1], line("status", "F", pos="0", sw="RO")], "앞에 register가 없음",
+         {"uart": [""]}),
+        ([HEADER, SHEET[1], line("regster", "R", off="0x0")], "register(으)로", {"uart": ["R"]}),
+        ([HEADER, SHEET[1], line("", "R", off="0x0")], "비어 있음 · register", {"uart": ["R"]}),
+        ([HEADER, SHEET[1], SHEET[1]], "맵 이름 중복 uart", {"uart": [], "uart_2": []}),
+        ([HEADER, line("addressmap", "", off="0x0")], "맵 이름을 map", {"map": []}),
+    ],
+)  # fmt: skip
+def test_misplaced_rows_are_opened_with_a_note(tmp_path, rows, note, maps):
+    project, _, notes = opened(tmp_path, rows)
+    assert any(note in n for n in notes), notes
+    assert {n: [r.name for r in m.registers] for n, m in project.maps.items()} == maps
+
+
+def test_wrong_values_survive_export_and_import(tmp_path):
+    rows = edited(3, pos="[x]", sw="R/W", reset="0xG", rtz="maybe")
+    rows[2] = line("register", "CTRL", off="12")
+    project, errors, _ = opened(tmp_path, rows)
+    io_table.export_sheet(project, tmp_path / "b.csv")
+    _, again, _ = opened(tmp_path, io_table.read_rows(tmp_path / "b.csv"))
+    assert again == errors and len(errors) >= 5
+
+
+@pytest.mark.parametrize("change", ["key", "missing"])
+def test_what_a_sheet_cannot_hold_is_not_exported(tmp_path, change):
+    project = projects.load(SMALL)
+    if change == "key":
+        project.maps["uart_map"].registers[0].extra.append(("rst", "1"))
+    else:
+        project.top.instances[0].bad["OFF"] = ""
+    with pytest.raises(TableError, match="시트에 적을 수 없는"):
+        io_table.export_sheet(project, tmp_path / "o.csv")
 
 
 @pytest.mark.parametrize(
@@ -194,13 +253,11 @@ def test_all_problems_are_reported_together(tmp_path):
         ([["Type", "Offset"]], "Identifier"),
         ([["Identifier", "Offset"]], "Type"),
         ([], "비어"),
-        ([HEADER, line("register", "R", off="0x0")], "2행 Type: 앞에 addressmap이 없음"),
         ([HEADER, line("addressmap", "chip", off="0x0")], "IP와 맵 이름 중복"),
-        ([HEADER, SHEET[1], line("status", "F", pos="0", sw="RO")], "앞에 register가 없음"),
         ([[*HEADER, "type"]], "라벨 중복"),
     ],
 )
-def test_broken_structure_is_rejected(tmp_path, rows, message):
+def test_what_is_not_a_sheet_is_rejected(tmp_path, rows, message):
     with pytest.raises(TableError) as info:
         io_table.import_sheet(write_csv(tmp_path / "a.csv", rows), "chip", 0)
     assert any(message in p for p in info.value.problems)

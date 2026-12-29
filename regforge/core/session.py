@@ -3,12 +3,13 @@
 화면(tui)은 이 객체를 그리고, 데이터는 apply()로 연산을 불러서만 바꾼다.
 """
 
+import re
 from collections.abc import Callable
 from typing import Any
 
 from .model import Project
 from .ops import REPEATABLE, ROW_OPS, OpResult, Selection, fail
-from .tree import Matcher, Row, all_open, ancestors, build_rows
+from .tree import Matcher, Row, all_open, ancestors, build_rows, instance_keys
 from .validate import Issue, Issues, validate
 
 
@@ -143,13 +144,13 @@ class Session:
     # ---- 연산 ----
     def apply(self, operation: Callable[..., OpResult], *args: Any) -> OpResult:
         """연산을 실행하고 검사와 행 목록을 맞춘다."""
-        names = self._instance_names()
+        keys = self._instance_keys()
         result = operation(self.project, *args)
         if operation in REPEATABLE and result.ok:
             cols = [] if operation in ROW_OPS else args[0].cols
             self._last = (operation, cols, args[1:])
         if result.ok:
-            self._refresh(result.touched_maps, names)
+            self._refresh(result.touched_maps, keys)
             if result.new_cursor:
                 self.reveal(result.new_cursor)
         return result
@@ -169,32 +170,28 @@ class Session:
         return self._travel(self.project.history.redo, "다시 실행", "다시 실행할 변경이 없음")
 
     def _travel(self, move: Callable, verb: str, nothing: str) -> OpResult:
-        names = self._instance_names()
+        keys = self._instance_keys()
         record = move()
         if record is None:
             return fail(nothing)
-        self._refresh(record.maps, names)
+        self._refresh(record.maps, keys)
         return OpResult(1, 0, f"{verb}: {record.label}", touched_maps=record.maps)
 
-    def _instance_names(self) -> dict[int, str]:
-        return {i.uid: i.name for i in self.project.top.instances}
+    def _instance_keys(self) -> dict[int, str]:
+        return {inst.uid: key for key, inst in instance_keys(self.project)}
 
-    def _refresh(self, maps: set[str], old_names: dict[int, str]) -> None:
-        for inst in self.project.top.instances:
-            old = old_names.get(inst.uid, inst.name)
-            if old != inst.name:
-                self._rename_open(old, inst.name)
+    def _refresh(self, maps: set[str], old_keys: dict[int, str]) -> None:
+        moved = {old_keys.get(uid, key): key for uid, key in self._instance_keys().items()}
+        if any(old != new for old, new in moved.items()):
+            self.opened = {self._moved(key, moved) for key in self.opened}
         self.issues = validate(self.project, self.issues, maps)
         self.rebuild()
 
-    def _rename_open(self, old: str, new: str) -> None:
+    @staticmethod
+    def _moved(key: str, moved: dict[str, str]) -> str:
         """인스턴스 이름이 바뀌어도 접기 상태를 유지한다."""
-        prefix = f"{self.project.top.name}/{old}"
-        for key in [k for k in self.opened if k.startswith(prefix)]:
-            rest = key[len(prefix) :]
-            if rest[:1] in ("", "[", "#"):
-                self.opened.remove(key)
-                self.opened.add(f"{self.project.top.name}/{new}{rest}")
+        head = re.match(r"[^\[#]*", key)[0]  # 배열 번호와 레지스터를 뺀 인스턴스의 키
+        return moved.get(head, head) + key[len(head) :]
 
     # ---- 저장 ----
     def name_ip(self, name: str) -> None:
@@ -212,3 +209,6 @@ class Session:
 
     def mark_saved(self) -> None:
         self.project.history.mark_saved()
+        if self.project.repairs:
+            self.project.repairs.clear()
+            self.revalidate()

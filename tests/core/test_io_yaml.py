@@ -10,6 +10,7 @@ from ruamel.yaml import YAML
 from regforge.core.attrs import AttrDef, Registry
 from regforge.core.io_yaml import LoadError, dumps, loads
 from regforge.core.model import Field, ProjectConfig
+from regforge.core.validate import validate
 
 ROOT = Path(__file__).parents[2]
 SPEC = (ROOT / "regforge-tui-spec.html").read_text(encoding="utf-8")
@@ -338,57 +339,157 @@ def test_comments_survive_a_deep_copy():
     assert dumps(project) == SMALL
 
 
-# ---- 로드 거부 -----------------------------------------------------------
-def test_instances_inside_a_map_are_rejected():
-    err = error(ip(field_line('A: { bits: "0", sw: RW }'), maps="    instances: {}\n"))
-    assert (err.id, err.line) == ("E-MAP-INST", 13)
-
-
-def test_duplicate_register_name_is_rejected_with_its_line():
-    err = error(ip(registers="      CTRL: { offset: 0, fields: {} }\n" * 2))
-    assert (err.id, err.line) == ("E-DUP-NAME", 10)
-    assert "이름 중복 CTRL (10줄)" in str(err)
-
-
-def test_duplicate_field_name_compares_brackets_too():
-    line = field_line('"key[0]": { bits: "0", sw: RW }')
-    assert error(ip(line * 2)).id == "E-DUP-NAME"
-    loads(ip(line + field_line('"key[1]": { bits: "1", sw: RW }')))
-
-
-def test_registers_at_top_level_are_rejected():
-    assert error("ip: chip\nbase: 0\nregisters: {}\n").id == "E-TOP-REG"
-
-
-def test_map_named_like_the_ip_is_rejected():
-    err = error("ip: chip\nbase: 0\nmaps:\n  chip: { size: 4, registers: {} }\n")
-    assert (err.id, err.line) == ("E-TOP-DUP", 4)
-
-
+# ---- 표로 옮길 수 없는 파일 ------------------------------------------------
 @pytest.mark.parametrize(
     ("text", "message", "line"),
     [
-        ("base: 0\n", "IP 이름 없음", None),
-        ("ip: chip\n", "base 없음", None),
-        ("ip: chip\nbase: 0\nsettings: {}\n", "settings", 3),
-        ("ip: chip\nbase: zero\n", "숫자가 아님", 2),
-        ("ip: chip\nbase: -4\n", "음수", 2),
         ("ip: [\n", "YAML", None),
         ("", "비어", None),
         ("- a\n", "이름: 값", 1),
-        (ip(field_line('A: { bits: "0" }')), "sw 없음", 12),
-        (ip(field_line('A: { bits: "x", sw: RW }')), "비트", 12),
-        (ip(field_line('A: { bits: "[7:0", sw: RW }')), "비트", 12),
-        ("ip: c\nbase: 0\ninstances:\n  a: { map: m, offset: 0, dim: 0 }\n", "dim", 4),
-        (ip(field_line('A: { bits: "0", sw: RW, name: B }')), "name", 12),
-        (ip(field_line('A: [{ bits: "0", sw: RW }]')), "reserved", 12),
-        (ip(field_line('reserved: { bits: "0", sw: RW }')), "목록", 12),
-        (ip(registers="      R: { fields: {} }\n"), "offset 없음", 9),
+        ("ip: chip\nbase: 0\nmaps: [a]\n", "이름: 값", 3),
         (ip(registers="      R: 5\n"), "이름: 값", 9),
+        (ip(field_line('A: { bits: "0", sw: RW, attrs: { X: { a: 1, a: 2 } } }')), "중복 a", 12),
     ],
 )
-def test_malformed_files_are_rejected_with_a_reason(text, message, line):
+def test_files_that_are_not_a_table_are_rejected_with_a_reason(text, message, line):
     err = error(text)
     assert message in err.message
     if line:
         assert err.line == line
+
+
+# ---- 틀린 값을 그대로 두고 열기 --------------------------------------------
+def unread(text):
+    """틀린 파일을 열어 (규칙, 경로, 메시지)들을 돌려준다. 저장해도 그대로인지 함께 본다."""
+    project = loads(text)
+    saved = dumps(project)
+    again = loads(saved)
+    assert dumps(again) == saved
+
+    def found(p):
+        return [(i.id, i.path, i.message) for i in validate(p).all if i.level == "error"]
+
+    if not project.repairs:
+        assert found(again) == found(project)
+    return found(project)
+
+
+@pytest.mark.parametrize(
+    ("text", "id", "path", "message", "kept"),
+    [
+        ("ip: chip\n", "E-BAD-VALUE", "chip", "OFF 없음", "ip: chip\ninst"),
+        ("ip: chip\nbase: zero\n", "E-BAD-VALUE", "chip", "형식 오류 OFF", "base: zero"),
+        ("ip: chip\nbase: -4\n", "E-BAD-VALUE", "chip", "형식 오류 OFF", 'base: "-4"'),
+        ("ip: chip\nbase: 0\nsettings: { a: 1 }\n", "E-UNKNOWN-KEY", "chip", "settings",
+         "settings: { a: 1 }"),
+        ("ip: chip\nbase: 0\naddr_width: wide\n", "E-UNKNOWN-KEY", "chip", "addr_width",
+         "addr_width: wide"),
+        ("ip: chip\nbase: 0\nregisters: {}\n", "E-TOP-REG", "chip", "최상위", "registers: {}"),
+        (ip(field_line('A: { bits: "x", sw: RW }')), "E-BAD-VALUE", "m/R.A", "BITS", 'bits: "x"'),
+        (ip(field_line('A: { bits: "[7:0", sw: RW }')), "E-BAD-VALUE", "m/R.A", "BITS", '"[7:0"'),
+        (ip(field_line("A: { sw: RW }")), "E-BAD-VALUE", "m/R.A", "BITS 없음", "A: { sw: RW }"),
+        (ip(field_line('A: { bits: "0" }')), "E-SW-TYPE", "m/R.A", "접근", 'A: { bits: "0" }'),
+        (ip(field_line('A: { bits: "0", sw: RW, reset: 0xG }')), "E-BAD-VALUE", "m/R.A", "RESET",
+         "reset: 0xG"),
+        (ip(field_line('A: { bits: "0", sw: RW, name: B }')), "E-UNKNOWN-KEY", "m/R.A", "name: B",
+         "name: B"),
+        (ip(field_line('A: { bits: "0", sw: RW, attrs: 5 }')), "E-UNKNOWN-KEY", "m/R.A", "attrs",
+         "attrs: 5"),
+        (ip(field_line('A: { bits: "0", sw: RW, sw: RO }')), "E-UNKNOWN-KEY", "m/R.A", "sw: RO",
+         "sw: RW, sw: RO"),
+        (ip(registers="      R: { fields: {} }\n"), "E-BAD-VALUE", "m/R", "OFF 없음", "R:\n"),
+        (ip(registers="      R: { offset: 0xZZ }\n"), "E-BAD-VALUE", "m/R", "OFF", "offset: 0xZZ"),
+        (ip(maps="    instances: { a: { map: x } }\n"), "E-MAP-INST", "m", "인스턴스",
+         "instances: { a: { map: x } }"),
+        (ip().replace("0x40", "big"), "E-BAD-VALUE", "m", "형식 오류 SIZE", "size: big"),
+        (ip().replace("offset: 0x000 }", "offset: 0, dim: 0 }"), "E-BAD-VALUE", "chip/a", "DIM",
+         'dim: "0"'),
+        (ip().replace("offset: 0x000 }", "offset: 0, stride: x }"), "E-BAD-VALUE", "chip/a",
+         "STRIDE", "stride: x"),
+    ],
+)  # fmt: skip
+def test_a_wrong_value_is_kept_and_reported(text, id, path, message, kept):
+    (issue,) = unread(text)
+    assert issue[:2] == (id, path) and message in issue[2]
+    assert kept in dumps(loads(text))
+
+
+def test_same_names_are_all_opened_and_reported():
+    reg = "      CTRL: { offset: 0, fields: {} }\n      CTRL: { offset: 4, fields: {} }\n"
+    assert unread(ip(registers=reg)) == [("E-DUP-NAME", "m/CTRL", "이름 중복 CTRL")] * 2
+    one = field_line('"key[0]": { bits: "0", sw: RW }')
+    assert [i[0] for i in unread(ip(one + one.replace('bits: "0"', 'bits: "1"')))][:2] == [
+        "E-DUP-NAME"
+    ] * 2
+    assert unread(ip(one + field_line('"key[1]": { bits: "1", sw: RW }'))) == []
+    twice = ip().replace("maps:", "  a: { map: m, offset: 0x40 }\nmaps:")
+    assert unread(twice) == [("E-DUP-NAME", "chip/a", "이름 중복 a")] * 2
+
+
+def test_a_second_map_with_the_same_name_gets_a_new_one():
+    text = "ip: chip\nbase: 0\nmaps:\n  m: { size: 4 }\n  m: { size: 8 }\n  m_2: { size: 16 }\n"
+    project = loads(text)
+    assert {n: m.size for n, m in project.maps.items()} == {"m": 4, "m_3": 8, "m_2": 16}
+    assert unread(text) == [("E-DUP-NAME", "m_3", "맵 이름 중복 m · m_3(으)로 엶")]
+
+
+def test_a_file_without_an_ip_name_uses_the_given_one():
+    project = loads("base: 0\n", name="uart")
+    assert project.name == project.top.name == "uart"
+    assert "IP 이름 없음" in unread("base: 0\n")[0][2]
+
+
+def test_map_named_like_the_ip_is_reported():
+    text = "ip: chip\nbase: 0\nmaps:\n  chip: { size: 4, registers: {} }\n"
+    assert [i[0] for i in unread(text)] == ["E-TOP-DUP"]
+
+
+def test_reserved_and_lists_are_read_in_either_form():
+    text = ip(
+        field_line('reserved: { bits: "0", sw: RO }') + field_line('A: [{ bits: "1", sw: RO }]')
+    )
+    assert unread(text) == []
+    assert "reserved:\n            - { bits" in dumps(loads(text))
+
+
+def test_quoted_decimals_are_not_read_as_numbers():
+    """표에서 0x 없이 온 `10`은 0x10일 수 있다."""
+    text = ip(registers='      R: { offset: "10" }\n')
+    assert unread(text)[0][2] == "형식 오류 OFF"
+    assert loads(text.replace('"10"', "10")).maps["m"].registers[0].offset == 10
+
+
+def test_unknown_places_do_not_move_other_rows():
+    regs = "".join(f"      {n}: {{ offset: {o} }}\n" for n, o in
+                   (("A", "0"), ("X", "0xZZ"), ("Y", "huh"), ("B", "4")))  # fmt: skip
+    project = loads(ip(registers=regs))
+    assert [r.name for r in project.maps["m"].registers] == ["A", "X", "Y", "B"]
+    lines = 'A: { bits: "3:0", sw: RW }|X: { bits: "?", sw: RW }|B: { bits: "7:4", sw: RW }'
+    project = loads(ip("".join(field_line(x) for x in lines.split("|"))))
+    register = project.maps["m"].registers[0]
+    assert [f.name for f in register.fields] == ["A", "X", "B"] and register.used_bits == 8
+
+
+def test_unknown_instance_places_keep_their_order():
+    places = {"b": "0x80", "x": "huh", "c": "0xC0"}
+    lines = "".join(f"  {n}: {{ map: m, offset: {o} }}\n" for n, o in places.items())
+    project = loads(ip().replace("maps:", lines + "maps:"))
+    text = dumps(project)
+    assert [i.name for i in project.top.instances] == ["a", "b", "x", "c"]
+    assert (
+        text.index("  b:") < text.index("  x:") < text.index("  c:") and dumps(loads(text)) == text
+    )
+
+
+def test_a_repeated_empty_key_means_nothing():
+    text = ip(registers="      R:\n        offset:\n        offset: 4\n        offset:\n")
+    assert unread(text) == [] and loads(text).maps["m"].registers[0].offset == 4
+
+
+def test_comments_of_unknown_keys_survive():
+    text = ip(maps="    # 위\n    color: red   # 옆\n")
+    project = loads(text)
+    assert dumps(project) == dumps(loads(dumps(project)))
+    assert "    # 위\n    color: red   # 옆\n" in dumps(project)
+    project.maps["m"].extra = []
+    assert "# 위" in dumps(project) and "# 옆" in dumps(project)

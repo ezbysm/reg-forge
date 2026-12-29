@@ -1,7 +1,7 @@
 """검사 규칙. TUI 사양 10장.
 
 레지스터와 필드 규칙은 맵 정의마다 한 번만 검사한다. 바뀐 맵을 알려 주면 나머지는
-이전 결과를 쓴다. 로드 거부 규칙(E-DUP-NAME 등)은 io_yaml이 맡는다.
+이전 결과를 쓴다. 읽지 못한 값(bad)은 그 자체만 알리고, 임시값으로 다른 검사를 하지 않는다.
 """
 
 import re
@@ -13,7 +13,9 @@ from typing import Any
 
 from . import cellfmt
 from .cellfmt import ACCESS, FIELD_TYPES
-from .model import Field, Project, Register, RegMap
+from .io_yaml import KEYS, RESERVED
+from .model import Broken, Field, Instance, Project, Register, RegMap, Top
+from .numfmt import format_reset
 
 RULES = (
     "E-REG-DUP-ADDR", "E-REG-OUT", "W-REG-ALIGN", "W-REG-NOFIELD", "E-FLD-RANGE",
@@ -21,9 +23,11 @@ RULES = (
     "E-REF-NOFIELD", "E-SLICE-WIDTH", "E-SLICE-GAP", "E-GROUP-DIFF", "E-ARR-NOMUX",
     "E-MUX-ZERO", "E-MUX-GAP", "E-OVR-PAIR", "E-OVR-WIDTH", "E-INST-NOMAP", "E-INST-OVERLAP",
     "E-INST-OUT", "E-ARR-STRIDE", "W-ALIGN-SIZE", "W-MAP-POW2", "W-MAP-UNUSED", "E-NAME-FORMAT",
-    "W-ATTR-UNKNOWN", "E-ATTR-CHOICE",
+    "W-ATTR-UNKNOWN", "E-ATTR-CHOICE", "E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP",
+    "E-BAD-VALUE", "E-UNKNOWN-KEY",
 )  # fmt: skip
-LOAD_RULES = ("E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP")
+# checks로 끌 수 없는 규칙. 끄면 임시값이나 앞의 이름만으로 코드가 만들어진다
+FIXED_RULES = RULES[-6:]
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -47,6 +51,7 @@ class Issues:
         self.all = [*self.placement, *(i for found in self.by_map.values() for i in found)]
         self.errors = sum(i.level == "error" for i in self.all)
         self.warnings = len(self.all) - self.errors
+        self.unread = sum(i.id in FIXED_RULES for i in self.all)  # 파일이 잘못되어 생긴 것
         self._by_object: dict[int, list[Issue]] = {}
         for issue in self.all:
             self._by_object.setdefault(id(issue.obj), []).append(issue)
@@ -82,6 +87,39 @@ class _Reporter:
         if level != "off":
             self.found.append(Issue(id, level, message, self.map_name, path, obj))
 
+    def unread(self, obj: Broken, path: str) -> None:
+        """읽지 못한 값과 쓸 수 없는 키."""
+        for key, text in obj.bad.items():
+            self.add("E-BAD-VALUE", obj, path, f"형식 오류 {key}" if text else f"{key} 없음")
+        for key, text in obj.extra:
+            rule, message = _extra_issue(obj, key, text)
+            self.add(rule, obj, path, message)
+
+    def same_names(self, objects: list, path: Callable[[Any], str]) -> None:
+        names = [o.name for o in objects if o.name != RESERVED or not isinstance(o, Field)]
+        if len(set(names)) == len(names):
+            return
+        for obj in objects:
+            if names.count(obj.name) > 1:
+                self.add("E-DUP-NAME", obj, path(obj), f"이름 중복 {obj.name}")
+
+
+_KIND = {Top: "top", Instance: "instance", RegMap: "map", Register: "register", Field: "field"}
+
+
+def _extra_issue(obj: Broken, key: str, text: str) -> tuple[str, str]:
+    """쓸 수 없는 키 하나의 (규칙, 메시지)."""
+    if key == "registers" and isinstance(obj, Top):
+        return "E-TOP-REG", "최상위에는 레지스터를 둘 수 없음 · :dropkeys"
+    if key == "instances" and isinstance(obj, RegMap):
+        return "E-MAP-INST", "맵 안에는 인스턴스를 둘 수 없음 · :dropkeys"
+    text = text if len(text) <= 20 else text[:19] + "…"
+    if key == "reset" and isinstance(obj, Register):
+        total = format_reset(obj.reset or 0)
+        return "E-UNKNOWN-KEY", f"레지스터 리셋 {text} · 필드 합 {total} · 확인 후 :dropkeys"
+    why = "겹치거나 틀린 키" if key in KEYS[_KIND[type(obj)]] else "쓸 수 없는 키"
+    return "E-UNKNOWN-KEY", f"{why} {key}: {text} · :dropkeys"
+
 
 # ==== 셀 값 ===============================================================
 _PARSERS: dict[str, Callable[[str], Any]] = {
@@ -95,6 +133,7 @@ _PARSERS: dict[str, Callable[[str], Any]] = {
     "OVR_EN": cellfmt.override_value,  # 폭은 E-OVR-WIDTH가 따로 본다
     "OVR_VAL": cellfmt.override_value,
 }
+_TYPES = {"int": int, "hex": int, "bool": bool}  # 선언된 속성의 값 타입
 BAD = object()  # 문법에 맞지 않는 값
 
 
@@ -186,11 +225,13 @@ class _MapCheck(_Reporter):
     def run(self) -> list[Issue]:
         regmap = self.map
         if not _IDENT.fullmatch(regmap.name):
-            self.add("E-NAME-FORMAT", regmap, regmap.name, "이름 형식 오류")
+            self.add("E-NAME-FORMAT", regmap, regmap.name, "이름 형식 오류 · :renmap 으로 고치기")
+        self.unread(regmap, regmap.name)
         if regmap.attrs:
             self.attrs(regmap, lambda *a: self.add(a[0], regmap, regmap.name, a[1]))
         registers = sorted(regmap.registers, key=attrgetter("offset"))
-        self.addresses(registers)
+        self.same_names(registers, lambda r: f"{regmap.name}/{r.name}")
+        self.addresses([r for r in registers if not r.bad])
         for reg in registers:
             self.register(reg)
         for group in self.groups.values():
@@ -211,18 +252,25 @@ class _MapCheck(_Reporter):
     def register(self, reg: Register) -> None:
         if not _IDENT.fullmatch(reg.name):
             self.report("E-NAME-FORMAT", reg, None, "이름 형식 오류")
-        if reg.offset + 4 > self.map.size:
+        if reg.bad or reg.extra:
+            self.unread(reg, f"{self.map.name}/{reg.name}")
+        if not reg.bad and not self.map.bad and reg.offset + 4 > self.map.size:
             self.report("E-REG-OUT", reg, None, "맵 크기 초과")
-        if reg.offset % 4:
+        if reg.offset % 4 and not reg.bad:
             self.report("W-REG-ALIGN", reg, None, "4바이트 정렬 아님")
         if reg.attrs:
             self.attrs(reg, lambda *a: self.report(a[0], reg, None, a[1]))
         if not reg.fields:
             self.report("W-REG-NOFIELD", reg, None, "필드 없음")
+        self.same_names(reg.fields, lambda f: f"{self.map.name}/{reg.name}.{f.name}")
         highest: Field | None = None  # 지금까지 가장 높은 비트를 차지한 필드
         for fld in reg.fields:
             msb, lsb = fld.msb, fld.lsb
-            if msb > 31 or lsb < 0 or msb < lsb:
+            if fld.bad or fld.extra:
+                self.unread(fld, f"{self.map.name}/{reg.name}.{fld.name}")
+            if "BITS" in fld.bad:
+                pass
+            elif msb > 31 or lsb < 0 or msb < lsb:
                 self.report("E-FLD-RANGE", reg, fld, "비트 범위 오류")
             else:
                 if highest is not None and lsb <= highest.msb:
@@ -247,7 +295,7 @@ class _MapCheck(_Reporter):
             self.report("E-NAME-FORMAT", reg, fld, "이름 형식 오류")
             return
         base, indices, (msb, lsb) = parts
-        if msb - lsb + 1 != fld.width:
+        if msb - lsb + 1 != fld.width and "BITS" not in fld.bad:
             self.report("E-SLICE-WIDTH", reg, fld, "구간과 비트 폭 다름")
         mux = parsed(fld, "MUX")
         if mux is None and indices:
@@ -271,6 +319,8 @@ class _MapCheck(_Reporter):
                     report("E-VALUE-FORMAT", f"형식 오류 {key}")
             elif attr.choices is not None and str(value) not in map(str, attr.choices):
                 report("E-ATTR-CHOICE", "허용 값 아님")
+            elif attr.type in _TYPES and not isinstance(value, _TYPES[attr.type]):
+                report("E-VALUE-FORMAT", f"형식 오류 {key}")
 
     def field_attrs(self, reg: Register, fld: Field) -> None:
         self.attrs(fld, lambda *a: self.report(a[0], reg, fld, a[1]))
@@ -303,7 +353,7 @@ class _MapCheck(_Reporter):
             self.report("E-OVR-PAIR", reg, fld, "OVR_EN·OVR_VAL은 함께 적음")
         if enable and enable is not BAD and self.signal_width(enable, 1) not in (1, None):
             self.report("E-OVR-WIDTH", reg, fld, "OVR_EN은 1비트여야 함")
-        if value and value is not BAD:
+        if value and value is not BAD and "BITS" not in fld.bad:
             parts = split_name(fld.name) if fld.name[-1:] == "]" else None
             needed = self.groups[parts[0]].width if parts else fld.width
             if self.signal_width(value, needed) not in (needed, None):
@@ -312,7 +362,7 @@ class _MapCheck(_Reporter):
     def signal_width(self, signal: tuple, default: int) -> int | None:
         kind, target, bits = signal
         if kind == "field":
-            return self.width_of(target)
+            return self.width_of(target) or None  # 비트를 모르는 필드는 폭이 0이다
         return bits[0] - bits[1] + 1 if bits else default
 
     # ---- 묶음 ----
@@ -372,11 +422,19 @@ def _check_placement(project: Project) -> list[Issue]:
     out = _Reporter(project)
     if not _IDENT.fullmatch(top.name):
         out.add("E-NAME-FORMAT", top, top.name, "이름 형식 오류")
+    out.unread(top, top.name)
+    for repair in project.repairs:
+        out.add(repair.id, repair.obj, repair.path, repair.message)
+    if top.name in maps:
+        message = f"IP와 맵 이름 중복 {top.name} · :renmap 으로 고치기"
+        out.add("E-TOP-DUP", maps[top.name], top.name, message)
+    out.same_names(top.instances, lambda i: f"{top.name}/{i.name}")
     placed = []
     for inst in sorted(top.instances, key=attrgetter("offset")):
         path = f"{top.name}/{inst.name}"
         if not _IDENT.fullmatch(inst.name):
             out.add("E-NAME-FORMAT", inst, path, "이름 형식 오류")
+        out.unread(inst, path)
         for key in inst.attrs:
             if key not in project.config.registry and key != "override":  # 4.4에서 예약한 키
                 out.add("W-ATTR-UNKNOWN", inst, path, f"알 수 없는 속성 {key}")
@@ -384,9 +442,11 @@ def _check_placement(project: Project) -> list[Issue]:
         if regmap is None:
             out.add("E-INST-NOMAP", inst, path, "없는 맵")
             continue
+        if inst.bad or regmap.bad:
+            continue
         size, stride = regmap.size, inst.stride or regmap.size
         end = inst.offset + (inst.dim - 1) * stride + size
-        if top.base + end > 1 << top.addr_width:
+        if top.base + end > 1 << top.addr_width and not top.bad:
             out.add("E-INST-OUT", inst, path, "주소 공간 초과")
         if inst.dim > 1 and stride < size:
             out.add("E-ARR-STRIDE", inst, path, "STRIDE < 맵 크기")
@@ -407,7 +467,7 @@ def _check_placement(project: Project) -> list[Issue]:
             out.add("E-INST-OVERLAP", inst, path, f"주소 겹침 {overlaps[id(inst)]}")
     used = {inst.map for inst in top.instances}
     for regmap in maps.values():
-        if regmap.size < 1 or regmap.size & (regmap.size - 1):
+        if not regmap.bad and (regmap.size < 1 or regmap.size & (regmap.size - 1)):
             out.add("W-MAP-POW2", regmap, regmap.name, "크기가 2의 거듭제곱 아님")
         if regmap.name not in used:
             out.add("W-MAP-UNUSED", regmap, regmap.name, "사용되지 않는 맵")

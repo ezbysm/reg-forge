@@ -15,14 +15,13 @@ from ruamel.yaml.comments import CommentedSeq
 from ruamel.yaml.error import YAMLError
 
 from .attrs import VALUE_TYPES, AttrDef, Registry
-from .io_yaml import LoadError, dumps, loads
+from .io_yaml import UNTITLED, LoadError, dumps, loads
 from .model import Project, ProjectConfig, Top
-from .validate import LOAD_RULES, RULES
+from .validate import FIXED_RULES, RULES
 
 CONFIG_NAME = "regforge.yaml"
 BACKUPS = 20
 CHECK_LEVELS = ("off", "warning", "error")
-UNTITLED = "untitled"  # 저장하기 전의 IP 이름
 
 _CONFIG_KEYS = {
     "version": int, "reg_width": int, "rtl": dict, "naming": dict,
@@ -85,8 +84,8 @@ def _apply_config(config: ProjectConfig, data: Any) -> None:
             raise ValueError(f"뷰 {name} · NAME이 첫 열이어야 함")
         config.views[str(name)] = columns
     for rule, level in data.get("checks", {}).items():
-        if rule in LOAD_RULES:
-            raise ValueError(f"checks {rule} · 로드 거부 규칙은 바꿀 수 없음")
+        if rule in FIXED_RULES:
+            raise ValueError(f"checks {rule} · 바꿀 수 없는 규칙")
         if rule not in RULES:
             raise ValueError(f"checks · 없는 규칙 {rule}")
         if level not in CHECK_LEVELS:
@@ -131,9 +130,15 @@ def load(path: str | Path, config_path: str | Path | None = None) -> Project:
     path = Path(path).resolve()
     config = load_config(Path(config_path) if config_path else find_config(path.parent))
     stamp = _stamp(path)
-    project = loads(path.read_text(encoding="utf-8-sig"), config)
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeError:
+        raise LoadError("UTF-8이 아님") from None
+    name = path.name.removesuffix(".reg.yaml")
+    project = loads(text, config, name if name.isidentifier() and name.isascii() else UNTITLED)
     project.path = path
-    project.saved_text = dumps(project)
+    # 열면서 고친 것이 있으면 저장할 것이 남아 있다
+    project.saved_text = text if project.repairs else dumps(project)
     project.disk_stamp = stamp
     return project
 

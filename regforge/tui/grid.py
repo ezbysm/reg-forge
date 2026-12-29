@@ -182,6 +182,8 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
             return theme.NAME["top" if row.kind == "top" else row.level]
         if key == "CHK":
             return theme.error if shown.text.startswith("E") else theme.warning
+        if shown.bad:
+            return theme.error
         if shown.dim:
             return theme.dim
         if key == "SW":

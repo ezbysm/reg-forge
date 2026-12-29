@@ -3,6 +3,7 @@
 from typing import Any, NamedTuple, Protocol
 
 from . import numfmt
+from .cellfmt import ACCESS, FIELD_TYPES
 from .model import Instance, Project, RegMap, Top
 from .tree import Row, label
 from .validate import Issue, Issues
@@ -18,6 +19,7 @@ class Context(Protocol):
 class Cell(NamedTuple):
     text: str
     dim: bool = False  # 요약값, 기본값, 계산값
+    bad: bool = False  # 읽지 못해 적힌 그대로 보여 주는 값
 
 
 def target(project: Project, row: Row, key: str) -> Any:
@@ -51,6 +53,8 @@ def raw(project: Project, row: Row, key: str) -> str | None:
     obj = target(project, row, key)
     if obj is None:
         return None
+    if key in obj.bad:
+        return obj.bad[key]
     match key:
         case "NAME" | "MAP" | "TITLE":
             return getattr(obj, key.lower())
@@ -71,12 +75,20 @@ def raw(project: Project, row: Row, key: str) -> str | None:
         case "BITS":
             return bits_text(obj)
         case "RESET":
-            return "" if obj.reset is None else numfmt.format_reset(obj.reset)
+            return reset_text(obj)
     return attr_text(obj.attrs.get(key), project.config.registry[key].type)
 
 
 def bits_text(fld) -> str:
+    if "BITS" in fld.bad:
+        return fld.bad["BITS"]
     return str(fld.lsb) if fld.msb == fld.lsb else f"{fld.msb}:{fld.lsb}"
+
+
+def reset_text(fld) -> str:
+    if "RESET" in fld.bad:
+        return fld.bad["RESET"]
+    return "" if fld.reset is None else numfmt.format_reset(fld.reset)
 
 
 def cell(context: Context, row: Row, key: str) -> Cell:
@@ -86,6 +98,10 @@ def cell(context: Context, row: Row, key: str) -> Cell:
         return Cell(label(row))
     if key == "CHK":
         return Cell(check_text(context, row))
+    if _is_unknown(project, row, key):
+        return Cell("")
+    if (obj := target(project, row, key)) is not None and key in obj.bad:
+        return Cell(obj.bad[key], bad=True)
     special = _SPECIAL[row.level](project, row, key)
     if special is not None:
         return special
@@ -96,10 +112,27 @@ def cell(context: Context, row: Row, key: str) -> Cell:
     if text == "" and attr.default not in (None, False):
         return Cell(attr_text(attr.default, attr.type), True)
     if key == "TYPE":
-        return Cell(text, text == attr.default)
+        return Cell(text, text == attr.default, text not in FIELD_TYPES)
+    if key == "SW":
+        return Cell(text, bad=text not in ACCESS)
     if attr.type == "bool" and text == "false":
         return Cell("")
     return Cell(text)
+
+
+def _is_unknown(project: Project, row: Row, key: str) -> bool:
+    """읽지 못한 값에서 계산되어 보여 줄 수 없는 칸."""
+    top, inst, reg = project.top, row.inst, row.reg
+    if key == "ADDR":
+        if row.kind == "top":
+            return "OFF" in top.bad
+        in_array = inst.dim > 1 and ("STRIDE" in inst.bad or bool(row.map and row.map.bad))
+        return "OFF" in top.bad or "OFF" in inst.bad or in_array or bool(reg and reg.bad)
+    if row.kind == "elem" and key in ("OFF", "STRIDE"):
+        return "STRIDE" in inst.bad or bool(row.map.bad)
+    if row.kind == "reg" and key == "RESET":
+        return any(f.bad for f in reg.fields)
+    return row.kind == "field" and key == "W" and "BITS" in row.field.bad
 
 
 def _instance_cell(project: Project, row: Row, key: str) -> Cell | None:

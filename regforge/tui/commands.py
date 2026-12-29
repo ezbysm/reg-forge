@@ -112,6 +112,12 @@ def _newmap(app: RegForgeApp, rest: str) -> None:
     app.run_op(ops.op_newmap, words[0], _number(words[1], usage))
 
 
+def _renmap(app: RegForgeApp, rest: str) -> None:
+    if len(rest.split()) != 1:
+        raise CommandError("형식: :renmap 새이름")
+    app.run_op(ops.op_rename_map, app.session.current, rest)
+
+
 def _view(app: RegForgeApp, rest: str) -> None:
     if rest not in app.columns.names():
         raise CommandError(f"없는 뷰: {rest} · {' '.join(app.columns.names())}")
@@ -218,6 +224,8 @@ _TABLE: dict[str, Command] = {
     "seq": _seq,
     "inst": _inst,
     "newmap": _newmap,
+    "renmap": _renmap,
+    "dropkeys": lambda app, _: app.run_op(ops.op_drop_keys, app.target_rows()),
     "view": _view,
     "check": lambda app, _: app.check(),
     "problems": lambda app, _: app.show_problems(),

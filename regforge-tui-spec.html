@@ -149,7 +149,7 @@ footer ul{padding-left:20px}
 <p class="rule">import 방향은 tui → core·gen 한 방향. core 에서 Textual import 금지.</p>
 </div>
 </div>
-<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2). 구현을 마쳐 역할이 끝난 0장(구현자 안내), 13장(구현 단계와 검수 기준), 부록 D(첫 지시 예시)를 덜어냄. 나머지 장의 번호는 그대로 둠.</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
+<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): 오류가 있는 파일도 열어서 고치게 함(6.3, 10.2, 11.1). 로드 거부 규칙을 보통 오류로 바꾸고 <code>E-BAD-VALUE</code>·<code>E-UNKNOWN-KEY</code>와 화면 명령 <code>:renmap</code>·<code>:dropkeys</code> 추가(10.2, 12.4).</li><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2). 구현을 마쳐 역할이 끝난 0장(구현자 안내), 13장(구현 단계와 검수 기준), 부록 D(첫 지시 예시)를 덜어냄. 나머지 장의 번호는 그대로 둠.</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
 </div></div>
 
 <nav class="nav" aria-label="장 바로가기"><div class="wrap"><a href="#s1">1. 개요</a><a href="#s2">2. 용어</a><a href="#s3">3. 기술 구성과 프로젝트 구조</a><a href="#s4">4. 데이터 모델</a><a href="#s5">5. 속성 레지스트리</a><a href="#s6">6. 파일 형식</a><a href="#s7">7. 편집 연산</a><a href="#s8">8. 행 목록 만들기</a><a href="#s9">9. 화면</a><a href="#s10">10. 검사</a><a href="#s11">11. 가져오기·내보내기</a><a href="#s12">12. 키와 명령</a><a href="#s14">14. 성능 기준</a><a href="#s15">15. 명령줄 도구</a><a href="#s16">16. 오류 처리와 메시지</a><a href="#s17">17. 테스트</a><a href="#s18">18. 미결 사항과 확정된 결정</a><a href="#app-a">부록 A. 작은 샘플</a><a href="#app-b">부록 B. 큰 샘플 생성기 규칙</a><a href="#app-c">부록 C. 참고 화면</a></div></nav>
@@ -508,13 +508,13 @@ class Project:                # IP 파일 하나 = 프로젝트 하나
 </table></div>
 <ul>
 <li>절대 주소를 가진 값은 파일 전체에서 맨 위의 <code>base</code> <strong>하나뿐</strong>이다. 나머지 위치는 모두 상대 <code>offset</code>이다.</li>
-<li>파일 맨 위(맵 밖)에 <code>registers</code> 키가 있으면 로드 시 <code>E-TOP-REG</code>로 거부한다.</li>
+<li>파일 맨 위(맵 밖)에 <code>registers</code> 키가 있으면 오류(<code>E-TOP-REG</code>)다.</li>
 <li>인스턴스의 <code>map</code>이 IP 이름(최상위)을 가리키면 <code>E-INST-NOMAP</code>이다(최상위는 맵 목록에 없다).</li>
-<li>IP 이름과 같은 이름의 맵이 있으면 로드 시 <code>E-TOP-DUP</code>로 거부한다.</li>
-<li><code>ip</code> 또는 <code>base</code> 키가 없으면 로드 시 거부한다(<code>IP 이름 없음</code> / <code>base 없음</code>).</li>
+<li>IP 이름과 같은 이름의 맵이 있으면 오류(<code>E-TOP-DUP</code>)다.</li>
+<li><code>ip</code> 또는 <code>base</code> 키가 없으면 오류(<code>E-BAD-VALUE</code>)다. IP 이름이 없으면 파일 이름으로 연다.</li>
 <li>파일에는 <code>top:</code> 묶음이 없지만, 모델에서는 이 네 키가 <code>Top</code> 객체 하나가 된다(4.1).</li>
 <li>인스턴스는 같은 파일의 <code>maps</code>에 있는 맵만 참조할 수 있다(다른 IP 파일 참조는 v1 범위 밖).</li>
-<li>맵 안에 <code>instances</code> 키가 있으면 로드 시 <code>E-MAP-INST</code>로 거부한다. 반복되는 블록(예: DMA 채널 8개)은 그 블록을 맵으로 만들고 최상위에서 배열 인스턴스로 배치한다.</li>
+<li>맵 안에 <code>instances</code> 키가 있으면 오류(<code>E-MAP-INST</code>)다. 반복되는 블록(예: DMA 채널 8개)은 그 블록을 맵으로 만들고 최상위에서 배열 인스턴스로 배치한다.</li>
 </ul>
 <h3 id="s4-6">4.6 필드 이름: 비트 구간과 배열 <span class="must">반드시</span></h3>
 <p>필드 이름에는 대괄호를 붙일 수 있다. <strong>마지막 대괄호는 비트 구간</strong>이고, 그 앞의 대괄호는 모두 배열 번호다. 대괄호는 필드에만 쓴다.</p>
@@ -1082,7 +1082,7 @@ maps:                         # 맵 정의들. 키가 맵 이름
 </code></pre>
 <ul>
 <li>파일 맨 위의 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>instances</code>가 곧 최상위(4.5)다. 별도의 <code>top:</code> 묶음이나 형식 버전 키는 두지 않는다.</li>
-<li>맨 위에 올 수 있는 키는 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>description</code>, <code>instances</code>, <code>maps</code>뿐이며 이 순서로 저장한다. <code>ip</code>와 <code>base</code>는 필수(항상 적는다), <code>addr_width</code>(기본 32)와 <code>description</code>은 선택이다. 이 밖의 키(<code>registers</code>, <code>settings</code> 등)는 로드 오류다.</li>
+<li>맨 위에 올 수 있는 키는 <code>ip</code>, <code>base</code>, <code>addr_width</code>, <code>description</code>, <code>instances</code>, <code>maps</code>뿐이며 이 순서로 저장한다. <code>ip</code>와 <code>base</code>는 필수(항상 적는다), <code>addr_width</code>(기본 32)와 <code>description</code>은 선택이다. 이 밖의 키(<code>registers</code>, <code>settings</code> 등)는 오류다.</li>
 <li><strong>이름은 모두 키로 적는다.</strong> 인스턴스·맵·레지스터·필드 모두 <code>이름: 내용</code> 형태이며 <code>name</code>이나 <code>identifier</code> 같은 키는 없다. 목록 기호(<code>-</code>)는 필드 이름 <code>reserved</code>에만 쓴다. 한 레지스터에 예약 영역이 여러 개일 수 있기 때문이며, 하나뿐이어도 목록으로 적는다.</li>
 <li>각 단계에 올 수 있는 키:</li>
 </ul>
@@ -1113,9 +1113,16 @@ maps:                         # 맵 정의들. 키가 맵 이름
 </tbody>
 </table></div>
 <ul>
-<li>같은 부모 아래 같은 이름(키)을 두 번 적으면 로드 시 <code>E-DUP-NAME</code>으로 거부하고 줄 번호를 알려준다. 필드 이름은 대괄호까지 포함해 비교한다.</li>
+<li>같은 부모 아래 같은 이름(키)을 두 번 적으면 오류(<code>E-DUP-NAME</code>)다. 필드 이름은 대괄호까지 포함해 비교한다.</li>
 <li><code>reset</code>을 적지 않으면 <strong>미지정</strong>이다. 0이면 <code>reset: 0x0</code>으로 적는다.</li>
-<li>맵 안의 <code>instances</code>는 로드 오류(<code>E-MAP-INST</code>)다.</li>
+<li>맵 안의 <code>instances</code>는 오류(<code>E-MAP-INST</code>)다.</li>
+<li><strong>틀린 곳이 있어도 파일을 연다.</strong> 고칠 수 있게 하려는 것이다.<ul>
+<li>읽을 수 없는 값은 적힌 글자를 그대로 칸에 보이고, 저장할 때도 그대로 쓴다. 빠진 값은 빈칸으로 보이고 키를 쓰지 않는다. 이 값으로 계산하는 칸은 비워 두고, 다른 검사도 하지 않는다.</li>
+<li>쓸 수 없는 키와 두 번 적힌 키(뒤의 것)는 값과 함께 보존해 그 객체의 맨 뒤에 다시 쓴다. <code>:dropkeys</code>로 지운다.</li>
+<li>이름이 겹친 객체는 모두 연다. 맵은 이름으로 참조하므로 뒤의 것을 <code>이름_2</code>로 바꿔 열고, 저장할 때까지 오류로 알린다.</li>
+<li>따옴표로 적은 10진수 오프셋과 리셋(<code>"10"</code>)은 읽을 수 없는 값으로 본다. 시트에서 <code>0x</code> 없이 온 값이다(11.1).</li>
+<li>표로 옮길 수 없으면 이유와 줄 번호를 알리고 열지 않는다: YAML 문법 오류, UTF-8이 아님, 빈 파일, <code>이름: 내용</code>이어야 할 자리의 다른 구조.</li>
+</ul></li>
 <li>구조는 항상 4단이다: 최상위 → 맵 인스턴스 → 레지스터 → 필드.</li>
 <li><code>base</code>는 파일 맨 위에만 있다. 인스턴스와 레지스터의 위치는 모두 상대 <code>offset</code>이다.</li>
 <li>주소 계산 예: <code>dma/ch[3]#CFG</code> = <code>0x4002_0000 + 0x040 + 3×0x40 + 0x000</code> = <code>0x4002_0100</code>.</li>
@@ -1183,7 +1190,7 @@ class OpResult:
 <li>접힌 레지스터 행에서 필드 전용 열(SW 등)을 바꾸려 하면 <strong>건너뛴다</strong>(요약값은 편집 대상이 아님). 메시지에 건너뜀으로 센다.</li>
 <li>특수 열:<ul>
 <li>BITS: <code>7:4</code>, <code>[7:4]</code>, <code>3</code> 허용. msb&lt;lsb로 입력하면 자동으로 뒤집는다.</li>
-<li>NAME: <code>^[A-Za-z_][A-Za-z0-9_]*$</code>. 필드는 뒤에 <code>[번호]</code>…<code>[구간]</code>을 붙일 수 있다(4.6). <code>reserved</code>가 아닌데 같은 부모 안에 이미 있는 이름이면 거부한다(<code>이름 중복 CTRL</code>). 이름은 파일의 키이므로 중복 상태로 저장할 수 없다. 이름을 바꿔 <code>field:</code> 참조가 끊기면 검사 오류(<code>E-REF-NOFIELD</code>)로 보여준다.</li>
+<li>NAME: <code>^[A-Za-z_][A-Za-z0-9_]*$</code>. 필드는 뒤에 <code>[번호]</code>…<code>[구간]</code>을 붙일 수 있다(4.6). <code>reserved</code>가 아닌데 같은 부모 안에 이미 있는 이름이면 거부한다(<code>이름 중복 CTRL</code>). 중복은 틀린 파일을 열었을 때만 생기며 편집으로는 만들 수 없다. 이름을 바꿔 <code>field:</code> 참조가 끊기면 검사 오류(<code>E-REF-NOFIELD</code>)로 보여준다.</li>
 <li>MAP: 존재하지 않는 맵이면 거부. 최상위 이름도 거부.</li>
 <li>TYPE: 필드 행에서만 바꾼다. <code>configuration</code>, <code>status</code>, <code>constant</code>.</li>
 <li>IN·LOAD·OUT·CLK·MUX·OVR_EN·OVR_VAL: 레지스터 맵 포맷 3장의 문법으로 검증한다(<code>core/cellfmt.py</code>). 틀리면 거부하고 <code>형식 오류 · 예: port: 이름</code>처럼 예를 보여준다.</li>
@@ -1820,7 +1827,7 @@ Space 켜기/끄기  J K 순서 이동  w 폭  s 개인 뷰로 저장  S 팀 뷰
 <td>오류</td>
 <td>전부</td>
 <td>파일에서 같은 부모 아래 같은 이름(키)이 두 번 적힘. 목록으로 적는 <code>reserved</code>는 제외</td>
-<td><code>이름 중복 CTRL (120줄)</code> (로드 거부)</td>
+<td><code>이름 중복 CTRL</code>. 겹친 객체 모두에 표시</td>
 </tr>
 <tr>
 <td>E-RESET-WIDTH</td>
@@ -1988,27 +1995,41 @@ Space 켜기/끄기  J K 순서 이동  w 폭  s 개인 뷰로 저장  S 팀 뷰
 <td>오류</td>
 <td>맵</td>
 <td>맵 안에 <code>instances</code> 키가 있음</td>
-<td><code>맵 안에는 인스턴스를 둘 수 없음</code> (로드 거부)</td>
+<td><code>맵 안에는 인스턴스를 둘 수 없음</code></td>
 </tr>
 <tr>
 <td>E-TOP-REG</td>
 <td>오류</td>
 <td>최상위</td>
 <td>파일 맨 위(맵 밖)에 <code>registers</code> 키가 있음</td>
-<td><code>최상위에는 레지스터를 둘 수 없음</code> (로드 거부)</td>
+<td><code>최상위에는 레지스터를 둘 수 없음</code></td>
 </tr>
 <tr>
 <td>E-TOP-DUP</td>
 <td>오류</td>
 <td>최상위</td>
 <td>IP 이름과 같은 이름의 맵이 있음</td>
-<td><code>IP와 맵 이름 중복</code> (로드 거부)</td>
+<td><code>IP와 맵 이름 중복</code></td>
+</tr>
+<tr>
+<td>E-BAD-VALUE</td>
+<td>오류</td>
+<td>전부</td>
+<td>OFF·BITS·RESET·SIZE·DIM·STRIDE를 읽을 수 없거나, 반드시 있어야 하는 값이 없음</td>
+<td><code>형식 오류 OFF</code> / <code>OFF 없음</code></td>
+</tr>
+<tr>
+<td>E-UNKNOWN-KEY</td>
+<td>오류</td>
+<td>전부</td>
+<td>파일에 쓸 수 없는 키가 있거나 같은 키가 두 번 적힘(6.3)</td>
+<td><code>쓸 수 없는 키 rst: 0x0</code></td>
 </tr>
 </tbody>
 </table></div>
 <ul>
 <li>묶음 규칙(E-SLICE-GAP, E-GROUP-DIFF, E-MUX-ZERO, E-MUX-GAP)은 문제 하나를 묶음의 <strong>첫 필드 한 곳에만</strong> 표시한다.</li>
-<li>모든 규칙은 공용 설정의 <code>checks:</code>로 <code>off</code> / <code>warning</code> / <code>error</code> 조정 가능(6.2). 단 "로드 거부" 규칙(E-DUP-NAME, E-MAP-INST, E-TOP-REG, E-TOP-DUP)은 조정할 수 없다.</li>
+<li>모든 규칙은 공용 설정의 <code>checks:</code>로 <code>off</code> / <code>warning</code> / <code>error</code> 조정 가능(6.2). 단 파일이 잘못되어 생기는 규칙(E-DUP-NAME, E-MAP-INST, E-TOP-REG, E-TOP-DUP, E-BAD-VALUE, E-UNKNOWN-KEY)은 조정할 수 없다. 끄면 틀린 값으로 코드가 만들어질 수 있다.</li>
 </ul>
 <h3 id="s10-3">10.3 CHK 열 표시</h3>
 <ul>
@@ -2031,10 +2052,12 @@ Space 켜기/끄기  J K 순서 이동  w 폭  s 개인 뷰로 저장  S 팀 뷰
 <li>첫 행의 라벨로 열을 찾는다. 열 순서는 자유다. <code>Identifier</code>와 <code>Type</code>이 없으면 거부한다. CSV는 UTF-8로 읽는다.</li>
 <li><code>addressmap</code> 행 하나는 같은 이름의 맵 하나와 인스턴스 하나가 된다. 행의 <code>Offset</code>이 인스턴스의 <code>offset</code>이다. <code>Offset</code>이 비어 있으면 맵만 만든다.</li>
 <li>시트에 없는 값: IP 이름은 <code>--ip</code>(없으면 출력 파일 이름), <code>base</code>는 <code>--base</code>(없으면 <code>0x0</code>)로 받는다. 맵의 <code>size</code>는 레지스터가 모두 들어가는 가장 작은 2의 거듭제곱으로 정한다.</li>
-<li>register 행의 <code>Reset Value</code>는 저장하지 않고, 필드에서 계산한 값과 비교해 다르면 오류로 알린다.</li>
+<li>register 행의 <code>Reset Value</code>는 저장하지 않고, 필드에서 계산한 값과 비교해 다르면 쓸 수 없는 키 <code>reset</code>으로 남겨 오류(<code>E-UNKNOWN-KEY</code>)로 알린다.</li>
 <li>addressmap·register 행의 <code>Access</code>는 저장하지 않고 경고한다(18.1).</li>
 <li>모르는 라벨은 같은 이름의 사용자 속성으로 보존한다. 단, 5.6의 짧은 열 키(<code>SW</code>, <code>IN</code>, <code>DESC</code> 등)를 라벨로 쓰면 오류로 알린다.</li>
-<li>읽을 수 없는 셀이 있으면 <code>12행 Mux Selection: 형식 오류</code>처럼 모두 보여주고 파일을 만들지 않는다.</li>
+<li>읽을 수 없는 셀은 적힌 그대로 두고 파일을 만든다(6.3). 연 뒤에 화면에서 고친다. <code>0x</code> 없는 <code>Offset</code>과 <code>Reset Value</code>는 10진수인지 알 수 없어 읽을 수 없는 값으로 둔다.</li>
+<li>모르는 <code>Type</code>은 다른 셀로 짐작한다. 필드로 보이면 적힌 그대로 두어 오류로 알리고, addressmap이나 register로 읽었으면 경고한다. 앞에 addressmap이나 register가 없는 행은 새로 만들어 넣고 경고한다.</li>
+<li>표가 아니면 거부하고 파일을 만들지 않는다: 필수 열 없음, 라벨 중복, 짧은 열 키, CSV 문법 오류. 매핑 파일(<code>--map</code>)로 가져올 때는 읽을 수 없는 셀이 있어도 거부한다.</li>
 </ul>
 <p>형식이 다른 기존 엑셀은 <strong>열 매핑 파일</strong>(<code>--map</code>)로 가져온다.</p>
 <pre data-lang="yaml"><code># import_map.yaml
@@ -2067,11 +2090,11 @@ instances:
 <li>레지스터 맵 포맷 시트를 읽어 열린 IP 파일이 있는 폴더에 <code>이름.reg.yaml</code>을 만들고 바로 연다. 이름이 없으면 CSV 파일 이름, 주소가 없으면 <code>0x0</code>이다. 열려 있던 IP 파일은 바꾸지 않으며, 그 IP에 병합하지 않는다.</li>
 <li>내용이 같은 맵은 항상 합친다(<code>--dedupe</code>와 같음).</li>
 <li>저장하지 않은 변경이 있거나 같은 이름의 IP 파일이 있으면 멈춘다.</li>
-<li>문제가 있으면 파일을 만들지 않고 문제 목록을 패널로 보여준다. 불러오며 버린 값이 있으면 연 뒤에 목록으로 보여준다.</li>
+<li>표가 아니면 파일을 만들지 않고 이유를 패널로 보여준다. 불러오며 바꾸거나 버린 값이 있으면 연 뒤에 목록으로 보여준다.</li>
 </ul>
 <h3 id="s11-2">11.2 시트·CSV 내보내기</h3>
 <ul>
-<li><strong>레지스터 맵 포맷 시트</strong>: <code>regforge export sheet FILE OUT.xlsx</code>(또는 <code>.csv</code>). 5.6의 열을 표의 순서대로 쓰고, 그 뒤에 사용자 속성을 붙인다. 인스턴스마다 <code>addressmap</code> 하나로 펼치며, 배열 요소의 이름은 <code>ch_0</code>, <code>ch_1</code>…이다. <code>Type</code>은 항상 적고, register 행의 <code>Reset Value</code>는 비워 둔다.</li>
+<li><strong>레지스터 맵 포맷 시트</strong>: <code>regforge export sheet FILE OUT.xlsx</code>(또는 <code>.csv</code>). 5.6의 열을 표의 순서대로 쓰고, 그 뒤에 사용자 속성을 붙인다. 인스턴스마다 <code>addressmap</code> 하나로 펼치며, 배열 요소의 이름은 <code>ch_0</code>, <code>ch_1</code>…이다. <code>Type</code>은 항상 적고, register 행의 <code>Reset Value</code>는 비워 둔다. 읽을 수 없는 값은 적힌 그대로 쓰고, 시트에 적을 자리가 없는 것(쓸 수 없는 키, DIM·STRIDE의 틀린 값 등)이 있으면 멈춘다.</li>
 <li><strong>CSV의 열</strong>: 레지스터 맵 포맷의 라벨을 그대로 쓰고, 사용자 속성 말고는 다른 열을 더하지 않는다. <code>regforge export csv</code>와 <code>outputs:</code>의 <code>kind: csv</code>도 위와 같은 시트를 쓴다. 예외는 아래의 <code>csv_legacy</code>뿐이다.</li>
 <li><strong>화면에서 내보내기</strong>: <code>:export 파일.csv</code>. 저장하지 않은 편집도 들어간다. 이미 있는 파일은 거부하고 <code>:export!</code>만 덮어쓴다. <code>:csv</code>는 같은 내용을 파일로 쓰지 않고 미리 보여준다.</li>
 <li><code>:export</code>와 <code>:import</code>는 이름이 <code>.csv</code>로 끝나는 파일만 받는다. 상대 경로는 열린 IP 파일이 있는 폴더가 기준이고, 공백이 든 경로는 따옴표로 묶는다.</li>
@@ -2434,6 +2457,14 @@ instances:
 <tr>
 <td><code>:newmap NAME SIZE</code></td>
 <td>같은 IP 파일 안에 빈 맵 정의 만들기</td>
+</tr>
+<tr>
+<td><code>:renmap NAME</code></td>
+<td>현재 맵의 이름 바꾸기. 그 맵을 쓰는 인스턴스도 함께 바뀜</td>
+</tr>
+<tr>
+<td><code>:dropkeys</code></td>
+<td>선택(없으면 현재 행)에서 쓸 수 없는 키 지우기(6.3)</td>
 </tr>
 <tr>
 <td><code>:view NAME</code></td>
@@ -2900,6 +2931,11 @@ regforge bench FILE
 <td>2026-12-28</td>
 <td>인스턴스 행의 TITLE·DESC는 참조하는 맵의 값이다. 인스턴스에는 <code>title</code>·<code>description</code> 키를 두지 않는다</td>
 <td>5.2, 7.3</td>
+</tr>
+<tr>
+<td>2026-12-29</td>
+<td>오류가 있는 파일도 항상 열어서 고칠 수 있게 한다. 코드 생성은 오류가 있으면 멈춘다</td>
+<td>6.3, 10.2, 11.1</td>
 </tr>
 </tbody>
 </table></div>
