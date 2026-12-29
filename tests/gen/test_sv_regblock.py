@@ -233,6 +233,37 @@ def test_two_selectors_pick_one_bit(tmp_path):
 
 
 @needs_simulator
+def test_a_mux_without_index_0_starts_from_the_lowest_index(tmp_path):
+    lines = [
+        f'"t[{n}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, reset: {n + 2}, '
+        'attrs: { MUX: "port: s[2:0]", OUT: "port:" } }'
+        for n in (4, 1, 3)
+    ]
+    simulate(tmp_path, fields_ip(*lines), """\
+    check("reset value of index 1", t_o, 3);
+    @(negedge pclk); check("0 holds the reset value", t_o, 3);
+    s_i = 4; @(negedge pclk); check("index 4", t_o, 6);
+    s_i = 0; @(negedge pclk); check("0 holds", t_o, 6);
+    s_i = 2; @(negedge pclk); check("2 holds", t_o, 6);
+    s_i = 7; @(negedge pclk); check("7 holds", t_o, 6);
+    s_i = 1; @(negedge pclk); check("index 1", t_o, 3);""")  # fmt: skip
+
+
+@needs_simulator
+def test_the_first_selector_is_the_upper_part_of_the_lowest_index(tmp_path):
+    lines = [
+        f'"t[{a}][{b}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, reset: {n + 1}, '
+        'attrs: { MUX: "port: a[1:0], b[1:0]", OUT: "port:" } }'
+        for n, (a, b) in enumerate([(1, 0), (0, 2), (2, 1)])
+    ]
+    simulate(tmp_path, fields_ip(*lines), """\
+    check("reset value of 0,2", t_o, 2);
+    @(negedge pclk); check("0,0 holds", t_o, 2);
+    a_i = 1; @(negedge pclk); check("1,0", t_o, 1);
+    b_i = 1; @(negedge pclk); check("1,1 holds", t_o, 1);""")  # fmt: skip
+
+
+@needs_simulator
 def test_override_changes_only_the_output(tmp_path):
     override = ', OVR_EN: "port: ov_en", OVR_VAL: "port: ov"'
     project = fields_ip(

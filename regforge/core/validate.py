@@ -23,7 +23,7 @@ RULES = (
     "E-REG-DUP-ADDR", "E-REG-OUT", "W-REG-ALIGN", "W-REG-NOFIELD", "E-FLD-RANGE", "E-FLD-OVERLAP",
     "E-RESET-WIDTH", "E-SW-TYPE", "E-VALUE-FORMAT", "E-LOAD-MISSING", "E-REF-NOFIELD",
     "E-SLICE-WIDTH", "E-SLICE-GAP", "E-GROUP-DIFF", "E-ARR-NOMUX", "E-PORT-WIDTH", "E-PORT-BITS",
-    "E-MUX-ZERO", "E-MUX-GAP", "E-MUX-WIDTH", "E-MUX-DUP", "E-MUX-PORT", "E-OVR-PAIR",
+    "E-MUX-GAP", "E-MUX-WIDTH", "E-MUX-DUP", "E-MUX-PORT", "E-OVR-PAIR",
     "E-OVR-WIDTH", "E-INST-NOMAP", "E-INST-OVERLAP", "E-INST-OUT", "E-ARR-STRIDE", "W-ALIGN-SIZE",
     "W-MAP-POW2", "W-MAP-UNUSED", "E-NAME-FORMAT", "W-ATTR-UNKNOWN", "E-ATTR-CHOICE",
     "E-DUP-NAME", "E-MAP-INST", "E-TOP-REG", "E-TOP-DUP", "E-BAD-VALUE", "E-UNKNOWN-KEY",
@@ -703,7 +703,7 @@ class _MapCheck(_Reporter):
         for lane, members in sorted(lanes.items()):
             first, choices = members[0], group.choices(members)
             if group.is_muxed:
-                self.selection(group, lane, first, choices)
+                self.selection(first, choices)
             for choice, bits in sorted(choices.items()):
                 numbers, count = (*lane, *choice), Counter(b[0] for b in bits)
                 twice = min((at for at, n in count.items() if n > 1), default=None)
@@ -733,11 +733,8 @@ class _MapCheck(_Reporter):
             end = min((b for b in count if b > at), default=row) - 1
             self.report(rule, *first, f"구간 빈틈 {_slice(name, end, at)}")
 
-    def selection(self, group: Group, lane: Number, first: Member, choices: dict) -> None:
+    def selection(self, first: Member, choices: dict) -> None:
         """mux 하나의 선택 신호가 필드들을 고를 수 있는지 본다."""
-        if min(choices) != (0,) * group.taken:
-            which = f" {signal_name(group.name, lane)}" if lane else ""
-            self.report("E-MUX-ZERO", *first, f"선택 번호 0 필드 없음{which}")
         for n, (name, numbers, (msb, lsb)) in enumerate(parsed(first[1], "MUX")):
             needed = max(c[n] for c in choices).bit_length()
             if needed > msb - lsb + 1:

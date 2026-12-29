@@ -19,7 +19,7 @@ def test_rule_table_matches_the_spec():
     spec = (SMALL.parents[3] / "regforge-tui-spec.html").read_text(encoding="utf-8")
     part = spec[spec.index('id="s10-2"') : spec.index('id="s10-3"')]
     table = re.findall(r"<tr>\s*<td>(?:<[^>]+>)?([EW]-[A-Z0-9-]+)", part)
-    assert len(table) == 40
+    assert len(table) == 39
     assert set(RULES) == set(table)
 
 
@@ -90,7 +90,8 @@ ONE, TWO = "port: tx_sel[1:0]", "port: tx_sel1[1:0], tx_sel0[2:0]"
 @pytest.mark.parametrize(
     ("mux", "missing", "expected"),
     [(ONE, [], []), (TWO, [], []), (ONE, [(3, 4)], ["출력 비트 빠짐 test[3][4]"]),
-     (TWO, [(3, 4)], []), (TWO, [(0, 0)], ["선택 번호 0 필드 없음"])],
+     (TWO, [(3, 4)], []), (TWO, [(0, 0)], []),
+     (ONE, [(0, b) for b in range(5)], []), (ONE, [(0, 0)], ["출력 비트 빠짐 test[0][0]"])],
 )  # fmt: skip
 def test_array_fields(mux, missing, expected):
     assert [i.message for i in validate(array(mux, *missing)).all] == expected
@@ -308,6 +309,7 @@ TX0, TX1 = "port: tx[0][2:0]", "port: tx[1][2:0]"
         eight(0, TX1) + eight(1, TX0),  # 선택 신호의 번호와 필드의 번호는 관계없다
         eight(0, TX0) + eight(1, TX0),
         eight(0, TX0) + eight(1, TX1, 5),  # 고르는 번호는 앞 번호마다 달라도 된다
+        eight(0, TX0) + eight(1, TX1)[1:],  # 0번이 없어도 된다
         eight(0, "port: a[2:0]") + eight(1, "port: b[3:0]"),
     ],
 )
@@ -327,8 +329,6 @@ def test_each_leading_number_has_its_own_mux(fields):
          ("E-GROUP-DIFF", "test[0][0]", "묶음 값 다름 MUX")),
         (eight(0, TX0) + eight(1, ""), ("E-GROUP-DIFF", "test[0][0]", "묶음 값 다름 MUX")),
         (eight(0, TX0) + eight(2, TX1), ("E-MUX-GAP", "test[0][0]", "배열 번호 빠짐 test[1]")),
-        (eight(0, TX0) + eight(1, TX1)[1:],
-         ("E-MUX-ZERO", "test[1][1]", "선택 번호 0 필드 없음 test[1]")),
         (eight(0, "port: a[2:0]") + eight(1, "port: b[1:0]"),
          ("E-MUX-WIDTH", "test[1][0]", "선택 신호 폭 부족 · b는 3비트 이상")),
     ],

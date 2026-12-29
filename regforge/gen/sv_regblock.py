@@ -422,12 +422,15 @@ class _Block:
         return "{" + ", ".join(names) + "}" if group.dims else names[0]
 
     def lane_mux(self, group: Group, lane: tuple[int, ...], members: list, clock: str) -> str:
-        """선택된 필드의 값을 F/F에 싣는다. 고른 필드가 없으면 이전 값을 유지한다."""
+        """선택된 필드의 값을 F/F에 싣는다. 고른 필드가 없으면 이전 값을 유지한다.
+
+        리셋 값은 선택 값이 가장 작은 필드의 것이다.
+        """
         where, signals = self.where(*members[0]), parsed(members[0][1], "MUX")
         widths = [msb - lsb + 1 for *_, (msb, lsb) in signals]
         width = group.shape[-1] if group.shape else 1
-        by_choice, zero = group.choices(members), (0,) * group.taken
-        if zero not in by_choice or any(len(b) != width for b in by_choice.values()):
+        by_choice = group.choices(members)
+        if any(len(b) != width for b in by_choice.values()):
             raise GenError(f"{where} · 배열에 빠진 필드가 있음 · regforge check 로 확인")
         cases = []
         for choice, bits in sorted(by_choice.items()):
@@ -441,7 +444,7 @@ class _Block:
         name = "_".join(["mux", group.name.lower(), *map(str, lane)])
         while any(m.name == name for m in self.muxes):  # `t[1]`과 `t_1`
             name += "_"
-        reset = literal(self.reset_of(by_choice[zero]), width)
+        reset = literal(self.reset_of(by_choice[min(by_choice)]), width)
         self.muxes.append(Mux(name, width, clock, "{" + select + "}", sum(widths), reset, cases))
         return name
 
