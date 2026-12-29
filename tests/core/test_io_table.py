@@ -106,7 +106,7 @@ def test_xlsx_and_csv_give_the_same_result(tmp_path):
 
 
 def meaning(rows):
-    """셀을 파싱한 값. 비교에서 빼기로 한 칸(11.1, M6 검수 기준)은 비운다."""
+    """셀을 파싱한 값. 비교에서 빼기로 한 칸(11.1)은 비운다."""
     labels = [io_table.canonical_label(h) for h in rows[0]]
     found = []
     for row in rows[1:]:

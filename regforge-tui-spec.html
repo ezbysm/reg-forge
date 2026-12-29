@@ -28,14 +28,14 @@ code{font-family:'JetBrains Mono',monospace;font-size:.86em;background:var(--chi
 .band h1 .v{display:inline-block;font-size:.42em;vertical-align:middle;margin-left:.5em;padding:.2em .6em;border:1.5px solid #ff4f8b;color:#ffd3e2;border-radius:999px}
 .lead{font-size:clamp(17px,2vw,20px);max-width:62ch;color:#dbe4ff;margin:0 0 8px}
 .meta{color:#a9b8e0;font-size:14px;margin:0}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#2a4585;margin-top:28px;border-top:1px solid #2a4585}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#2a4585;margin-top:28px;border-top:1px solid #2a4585}
 .stat{background:var(--band);padding:16px 18px 20px}
 .stat b{display:block;font:700 clamp(30px,4vw,44px)/1 'Red Hat Display',sans-serif;color:#fff}
 .stat b.hot{color:#ff6b9c}
 .stat span{font-size:14px;color:#b9c6ea}
 /* figure */
 .fig-wrap{background:linear-gradient(var(--band) 0 48px,transparent 48px)}
-.figure{background:var(--panel);border-radius:14px;box-shadow:0 18px 40px -24px rgba(11,31,75,.45);display:grid;grid-template-columns:1.15fr 1fr .9fr;overflow:hidden}
+.figure{background:var(--panel);border-radius:14px;box-shadow:0 18px 40px -24px rgba(11,31,75,.45);display:grid;grid-template-columns:1.15fr 1fr;overflow:hidden}
 .col{padding:22px clamp(16px,2vw,26px) 24px;border-right:1px solid var(--line)}
 .col:last-child{border-right:0}
 .col h2{font-size:18px;margin:0 0 4px}
@@ -62,13 +62,6 @@ code{font-family:'JetBrains Mono',monospace;font-size:.86em;background:var(--chi
 .down{text-align:center;color:var(--mute);font-size:13px;line-height:1.2}
 .down::before{content:"▼";display:block;color:var(--acc);font-size:12px}
 .rule{margin-top:12px;font-size:13px;color:var(--mute)}
-.steps{list-style:none;margin:0;padding:0;counter-reset:s;font-size:14px}
-.steps li{position:relative;padding:0 0 12px 46px;min-height:40px}
-.steps li::before{counter-increment:s;content:"M" counter(s);position:absolute;left:0;top:0;width:36px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--chip);font:700 13px 'Red Hat Display',sans-serif;color:var(--ink)}
-.steps li:first-child::before{background:var(--acc);color:#fff}
-.steps li:not(:last-child)::after{content:"";position:absolute;left:17px;top:30px;bottom:2px;width:2px;background:var(--line)}
-.steps b{display:block;font-family:'Red Hat Display',sans-serif}
-.steps span{color:var(--mute)}
 /* changelog */
 details.log{margin:18px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 18px}
 details.log summary{cursor:pointer;padding:14px 0;font-weight:700;font-family:'Red Hat Display',sans-serif;min-height:44px}
@@ -106,8 +99,8 @@ pre::before{content:attr(data-lang);position:absolute;left:14px;top:8px;font-siz
 blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--acc);background:var(--soft);border-radius:0 8px 8px 0}
 footer{padding:28px 0 48px;color:var(--mute);font-size:14px}
 footer ul{padding-left:20px}
-@media(max-width:980px){.figure{grid-template-columns:1fr 1fr}.col.c3{grid-column:1/-1;border-top:1px solid var(--line)}.col.c2{border-right:0}}
-@media(max-width:600px){.figure{grid-template-columns:1fr}.col{border-right:0;border-top:1px solid var(--line)}.col:first-child{border-top:0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}}
+@media(max-width:980px){.figure{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.figure{grid-template-columns:1fr}.col{border-right:0;border-top:1px solid var(--line)}.col:first-child{border-top:0}table{font-size:13px}}
 @media(prefers-reduced-motion:no-preference){.sec{animation:rise .5s ease both}@keyframes rise{from{opacity:.0;transform:translateY(8px)}to{opacity:1;transform:none}}}
 </style>
 </head>
@@ -116,9 +109,8 @@ footer ul{padding-left:20px}
 <div class="wrap">
 <h1>RegForge 구현 사양서<span class="v">v2.0</span></h1>
 <p class="lead">레지스터 맵을 vim 방식의 터미널 화면(TUI)으로 편집하고, 검사하고, RTL·펌웨어 헤더·검증 모델을 생성하는 프로그램</p>
-<p class="meta">작성일 2026-11-28 · 고친 날 2026-12-28 · 상태: 구현 착수용 초안 · 레지스터 맵 포맷: <code style="background:#14306b;color:#dbe4ff">spreadsheet-column-reference.md</code></p>
+<p class="meta">작성일 2026-11-28 · 고친 날 2026-12-29 · 상태: 구현됨 · 레지스터 맵 포맷: <code style="background:#14306b;color:#dbe4ff">spreadsheet-column-reference.md</code></p>
 <div class="stats">
-<div class="stat"><b class="hot">6</b><span>구현 단계 (M1 → M6)</span></div>
 <div class="stat"><b>25</b><span>내장 열 · 사용자 열 추가 가능</span></div>
 <div class="stat"><b>33</b><span>검사 규칙</span></div>
 <div class="stat"><b>13</b><span>남은 미결 사항</span></div>
@@ -127,7 +119,7 @@ footer ul{padding-left:20px}
 </header>
 
 <div class="fig-wrap"><div class="wrap">
-<div class="figure" role="figure" aria-label="한눈에 보기: 파일 구조, 프로그램 구조, 구현 순서">
+<div class="figure" role="figure" aria-label="한눈에 보기: 파일 구조, 프로그램 구조">
 <div class="col c1">
 <h2>파일 구조: IP 하나 = YAML 파일 하나</h2>
 <p class="sub">절대 주소는 맨 위 <code>base</code> 하나뿐, 나머지는 모두 상대 offset</p>
@@ -156,36 +148,14 @@ footer ul{padding-left:20px}
 </div>
 <p class="rule">import 방향은 tui → core·gen 한 방향. core 에서 Textual import 금지.</p>
 </div>
-<div class="col c3">
-<h2>구현 순서</h2>
-<p class="sub">단계마다 검수 기준을 자동 테스트로 통과해야 다음으로</p>
-<ol class="steps">
-<li><b>핵심 모델과 YAML</b><span>결정적 저장 · 주석 보존</span></li>
-<li><b>검사·연산·CLI</b><span>규칙 33개 · 실행 취소</span></li>
-<li><b>TUI 기본 화면</b><span>가상 스크롤 · 2만 행</span></li>
-<li><b>선택과 일괄 편집</b><span>셀/문자 단위 · 블록 편집 · 그 자리 편집</span></li>
-<li><b>열 관리·필터·찾기</b><span>뷰 · ⋮n · gc · K · / · :%s</span></li>
-<li><b>가져오기·생성기</b><span>레지스터 맵 시트 ↔ YAML</span></li>
-</ol>
 </div>
-</div>
-<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2).</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
+<details class="log"><summary>변경 이력 (v1.0 → v2.0)</summary><ul><li>v2.0 보완 (2026-12-29): 화면 명령 <code>:export</code>·<code>:import</code> 추가(11.1, 11.2, 12.4). CSV는 레지스터 맵 포맷의 열로만 만들고, 평탄한 표(<code>path,address,…</code>)는 없앰(11.2). 구현을 마쳐 역할이 끝난 0장(구현자 안내), 13장(구현 단계와 검수 기준), 부록 D(첫 지시 예시)를 덜어냄. 나머지 장의 번호는 그대로 둠.</li><li>v2.0 (2026-12-28): 레지스터 맵 포맷 사양(<code>spreadsheet-column-reference.md</code>)에 맞춤. 내장 열을 포맷의 열 14개와 사용자 속성 3개(<code>MUX</code>·<code>OVR_EN</code>·<code>OVR_VAL</code>) 중심으로 다시 정함(5.2, 5.6). SW는 UVM 접근 이름 25개로 고정(5.3). 필드 이름에 비트 구간과 배열 번호 허용, <code>reserved</code> 반복 허용(4.6, 6.3). 리셋 미지정과 0을 구분(4.1). 전역 RTL 설정 추가(6.2). 검사 규칙 11개 추가, <code>W-W1C-HW</code> 삭제(10.2). 포맷 시트를 매핑 파일 없이 가져오고 내보냄(11.1, 11.2). 열 <code>TYPE</code>은 객체 종류가 되고, 참조하는 맵 이름은 <code>MAP</code> 열로 옮김.</li><li>v1.9 (2026-12-17): 편집 기능 추가. 셀 단위·문자 단위 이동 모드(<code>Tab</code>), 블록 선택 편집(칸 비우기·앞뒤 붙이기·블록 복사/붙여넣기, 문자 블록 지우기·바꾸기·넣기), 찾기(<code>/</code> <code>n</code> <code>N</code> <code>*</code>)와 찾아 바꾸기(<code>:s</code>, <code>:%s</code>), 그 자리 편집(INSERT), 한글 자판 상태 키 처리. 필터 입력 키를 <code>/</code>에서 <code>\</code>로 옮김(3.2, 7.12~7.17, 9.1, 9.2, 9.11~9.13, 12장, 13장, 18.2).</li><li>v1.8 (2026-11-28): 인스턴스·맵·레지스터·필드의 이름을 모두 YAML 키로 적는다(<code>name</code> 키 없음). 이름 중복은 로드 거부(<code>E-DUP-NAME</code>)(6.3, 6.4, 10.2).</li><li>v1.7 (2026-11-28): 맵 안의 <code>instances</code>를 없앰. 인스턴스는 최상위에만 두며 구조는 항상 최상위 → 맵 → 레지스터 → 필드. 순환 참조·레지스터-인스턴스 겹침 규칙 삭제, <code>E-MAP-INST</code> 추가.</li><li>v1.6 (2026-11-28): 설명 키 이름을 <code>desc</code>에서 <code>description</code>으로 변경(IP·맵·레지스터·필드 모두, 선택 키). 화면의 열 이름은 <code>DESC</code> 그대로.</li><li>v1.5 (2026-11-28): IP 파일 머리를 단순화. <code>regforge:</code> 버전 키와 <code>top:</code> 묶음을 없애고 <code>ip</code>·<code>base</code>·<code>addr_width</code>·<code>instances</code>를 파일 맨 위에 바로 적는다(4.5, 6.3).</li><li>v1.4 (2026-11-28): 개별 면제(<code>WAIVE</code>) 기능 삭제. 파일 형식은 YAML로 확정.</li><li>v1.3 (2026-11-28): IP별 설정(<code>settings</code>)을 없앰. 특수 기능은 프로그램 내장 기능으로 추가하고 IP 파일은 필요한 것만 쓴다(1.3 원칙 7, 5.5, 6.2).</li><li>v1.2 (2026-11-28): IP 하나 = 파일 하나로 변경(최상위와 맵을 한 파일에). 설정을 공용 설정 + IP별 <code>settings</code> 계층으로 분리. 최상위에 <code>base</code> 하나를 두고 인스턴스·레지스터는 모두 상대 offset. 개별 면제 <code>WAIVE</code> 추가(6장, 4.5, 10.5).</li><li>v1.1 (2026-11-28): 최상위(top)를 맵과 다른 종류로 분리. 최상위 파일 <code>*.top.yaml</code> 신설, 최상위에 레지스터 금지, 프로젝트당 최상위 하나(4.5, 6.1, 6.3, 10.2). 장 번호 참조 오류 수정.</li><li>v1.0 (2026-11-28): 첫 초안.</li></ul></details>
 </div></div>
 
-<nav class="nav" aria-label="장 바로가기"><div class="wrap"><a href="#s0">0. 이 문서를 읽는 AI 구현자에게</a><a href="#s1">1. 개요</a><a href="#s2">2. 용어</a><a href="#s3">3. 기술 구성과 프로젝트 구조</a><a href="#s4">4. 데이터 모델</a><a href="#s5">5. 속성 레지스트리</a><a href="#s6">6. 파일 형식</a><a href="#s7">7. 편집 연산</a><a href="#s8">8. 행 목록 만들기</a><a href="#s9">9. 화면</a><a href="#s10">10. 검사</a><a href="#s11">11. 가져오기·내보내기</a><a href="#s12">12. 키와 명령</a><a href="#s13">13. 구현 단계와 검수 기준</a><a href="#s14">14. 성능 기준</a><a href="#s15">15. 명령줄 도구</a><a href="#s16">16. 오류 처리와 메시지</a><a href="#s17">17. 테스트</a><a href="#s18">18. 미결 사항과 확정된 결정</a><a href="#app-a">부록 A. 작은 샘플</a><a href="#app-b">부록 B. 큰 샘플 생성기 규칙</a><a href="#app-c">부록 C. 참고 화면</a><a href="#app-d">부록 D. 구현 AI에게 줄 첫 지시 예시</a></div></nav>
+<nav class="nav" aria-label="장 바로가기"><div class="wrap"><a href="#s1">1. 개요</a><a href="#s2">2. 용어</a><a href="#s3">3. 기술 구성과 프로젝트 구조</a><a href="#s4">4. 데이터 모델</a><a href="#s5">5. 속성 레지스트리</a><a href="#s6">6. 파일 형식</a><a href="#s7">7. 편집 연산</a><a href="#s8">8. 행 목록 만들기</a><a href="#s9">9. 화면</a><a href="#s10">10. 검사</a><a href="#s11">11. 가져오기·내보내기</a><a href="#s12">12. 키와 명령</a><a href="#s14">14. 성능 기준</a><a href="#s15">15. 명령줄 도구</a><a href="#s16">16. 오류 처리와 메시지</a><a href="#s17">17. 테스트</a><a href="#s18">18. 미결 사항과 확정된 결정</a><a href="#app-a">부록 A. 작은 샘플</a><a href="#app-b">부록 B. 큰 샘플 생성기 규칙</a><a href="#app-c">부록 C. 참고 화면</a></div></nav>
 
 <main><div class="wrap">
-<section class="sec"><h2 id="s0">0. 이 문서를 읽는 AI 구현자에게</h2>
-<p>이 문서는 사람이 아니라 <strong>코딩 AI가 그대로 구현할 수 있도록</strong> 쓴 사양서다. 다음 규칙을 따른다.</p>
-<ol>
-<li><strong>용어 규칙</strong>: "반드시(MUST)"는 빠지면 안 되는 요구, "권장(SHOULD)"은 이유가 없으면 따를 요구, "선택(MAY)"은 시간이 있으면 할 요구다.</li>
-<li><strong>구현 순서</strong>: 13장의 단계(M1 → M6)를 지킨다. 각 단계의 검수 기준을 모두 통과해야 다음 단계로 간다.</li>
-<li><strong>애매할 때</strong>: 이 문서에 없는 결정을 해야 하면, (1) 1.3의 설계 원칙에 가장 맞는 쪽을 고르고, (2) 코드 주석과 <code>docs/decisions.md</code>에 그 결정을 한 줄로 남긴다. 사용자에게 물을 수 있는 상황이면 묻는다.</li>
-<li><strong>파일럿과의 관계</strong>: 브라우저 파일럿(위 링크)은 화면 느낌과 키 동작의 참고용이다. 파일럿과 이 문서가 다르면 <strong>이 문서가 우선</strong>한다.</li>
-<li><strong>레지스터 맵 포맷</strong>: 열의 뜻, 셀 값의 문법, 필드 이름 표기는 <code>spreadsheet-column-reference.md</code>가 기준이다. 이 문서와 다르면 <strong>그 문서가 우선</strong>한다. 화면·파일·연산은 이 문서가 기준이다.</li>
-<li><strong>하지 말 것</strong>: 핵심 로직(<code>regforge/core</code>)에서 Textual을 import하지 않는다. 화면 코드에서 데이터를 직접 고치지 않는다(반드시 7장의 연산 함수를 거친다).</li>
-</ol>
-</section><section class="sec"><h2 id="s1">1. 개요</h2>
+<section class="sec"><h2 id="s1">1. 개요</h2>
 <h3 id="s1-1">1.1 배경</h3>
 <p>RTL 설계에서 레지스터는 보통 엑셀로 관리하고, CSV로 뽑아 사내 도구에 넣어 RTL·F/W 헤더·검증용 레지스터 모델을 만든다. 이 방식에는 다음 문제가 있다.</p>
 <ul>
@@ -218,13 +188,14 @@ footer ul{padding-left:20px}
 <h3 id="s1-4">1.4 하지 않는 것 (v1 범위 밖)</h3>
 <ul>
 <li>GUI(창 프로그램), 웹 서버, 여러 사람이 동시에 같은 파일 편집</li>
-<li>SystemRDL / IP-XACT 완전 호환 (가져오기·내보내기는 선택 과제로 13장 M6에 둠)</li>
+<li>SystemRDL / IP-XACT 완전 호환 (가져오기·내보내기는 선택 과제)</li>
 <li>레지스터 폭 32비트 외(8/16/64비트)는 데이터 모델에 자리만 만들고 v1에서는 32비트만 검사·생성</li>
 <li>한 IP 파일에 최상위 여러 개, 다른 IP 파일의 맵 참조, 여러 IP 파일을 묶는 SoC 통합</li>
 <li>맵 안에 맵을 넣는 중첩(맵 안의 <code>instances</code>)</li>
 <li>인터럽트 처리 로직, 카운터, 접근 알림 포트, 필드 값의 이름(열거값). 레지스터 맵 포맷에 없다</li>
 </ul>
 </section><section class="sec"><h2 id="s2">2. 용어</h2>
+<p>"반드시(MUST)"는 빠지면 안 되는 요구, "권장(SHOULD)"은 이유가 없으면 따를 요구, "선택(MAY)"은 시간이 있으면 할 요구다.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -2631,89 +2602,6 @@ instances:
 </li>
 <li>화면 하단에 터치용 키 버튼을 두는 환경(파일럿 등)에서는 버튼을 눌러도 편집창 포커스를 빼앗지 않아야 한다.</li>
 </ul>
-</section><section class="sec"><h2 id="s13">13. 구현 단계와 검수 기준</h2>
-<p>각 단계 끝에 아래 검수 기준을 자동 테스트로 만든다.</p>
-<h3 id="m1">M1. 핵심 모델과 YAML</h3>
-<ul>
-<li>4장 모델, 6장 파일 읽기/쓰기, 6.5 숫자 파싱, 5장 속성 레지스트리.</li>
-<li>검수:<ul>
-<li>부록 A의 샘플 프로젝트를 읽고 다시 저장하면 <strong>바이트 단위로 같다</strong>(결정적 출력).</li>
-<li>주석이 달린 YAML을 읽고 필드 하나의 리셋만 바꿔 저장하면, 그 줄 외의 주석과 순서가 유지된다.</li>
-<li>맵 안에 <code>instances</code>가 있으면 <code>E-MAP-INST</code>로 거부된다.</li>
-<li>같은 맵에 같은 레지스터 이름이 두 번 적힌 파일은 <code>E-DUP-NAME</code>으로 거부되고 줄 번호가 나온다. 이름이 <code>ON</code>인 필드는 따옴표 키로 저장되고 다시 읽으면 문자열 <code>ON</code>이다.</li>
-<li>파일 맨 위에 <code>registers</code>가 있으면 <code>E-TOP-REG</code>로, IP 이름과 같은 이름의 맵이 있으면 <code>E-TOP-DUP</code>로 거부된다. <code>ip</code> 또는 <code>base</code>가 없으면 거부된다.</li>
-<li>공용 설정 파일이 없어도 IP 파일이 열린다. 있으면 공용 설정의 <code>columns</code>·<code>views</code>·<code>checks</code>가 적용된다. IP 파일에 <code>settings</code> 키가 있으면 로드 오류다.</li>
-<li>필드 이름 <code>key[31:0]</code>은 따옴표 키로 저장되고 다시 읽으면 같다. 한 레지스터의 <code>reserved</code> 두 개가 목록으로 저장되고 순서가 유지된다.</li>
-<li><code>reset</code>이 없는 필드와 <code>reset: 0x0</code>인 필드가 저장 뒤에도 구분된다.</li>
-<li>레지스터 맵 포맷 문서의 "입력 예"가 모두 파싱된다.</li>
-<li>절대 주소 계산: <code>soc_top/dma_ch[3]#CFG</code> = <code>0x4000_0000(base) + 0x2_0040 + 3*0x40 + 0x000</code>. <code>base</code>를 바꾸면 모든 ADDR이 같은 만큼 바뀐다.</li>
-</ul>
-</li>
-</ul>
-<h3 id="m2">M2. 검사와 연산, 명령줄 도구</h3>
-<ul>
-<li>10장 전체 규칙, 8.1~8.4 행 목록(<code>core/tree.py</code>), 7.1~7.15 연산의 핵심 함수와 history, 15장 CLI <code>check</code>, <code>new</code>. 7.16·7.17은 M5에서, CLI <code>gen</code>·<code>import</code>·<code>export</code>는 M6에서 만든다.</li>
-<li>검수:<ul>
-<li>규칙마다 걸리는 예와 걸리지 않는 예를 각각 테스트.</li>
-<li>배열 필드: <code>test[3][4]</code>~<code>test[0][0]</code>에서 <code>test[3][4]</code>만 지우면, MUX가 <code>port: tx_sel[1:0]</code>일 때는 <code>E-MUX-GAP</code>, <code>port: tx_sel1[1:0], tx_sel0[2:0]</code>일 때는 오류 없음. <code>test[0][0]</code>을 지우면 두 번째 경우에 <code>E-MUX-ZERO</code>.</li>
-<li><code>set</code>: 필드 3개 + 레지스터 1개를 선택해 SW=RW → <code>적용 3 · 건너뜀 1</code>.</li>
-<li>같은 정의를 uart0, uart1에서 함께 선택해 set → 한 번만 바뀌고 메시지에 <code>uart_map → 2곳</code>(부록 A 기준).</li>
-<li>접힌 레지스터 삭제 → 필드까지 사라지고 메시지에 <code>(접힌 필드 N개 포함)</code>.</li>
-<li>최상위 행에서 <code>add</code>·<code>paste</code> → 거부되고 데이터가 바뀌지 않는다.</li>
-<li>모든 연산 후 <code>u</code> → 연산 전과 YAML 출력이 같다. <code>Ctrl-r</code> → 연산 후와 같다.</li>
-<li><code>regforge check</code>가 오류 있으면 종료 코드 1, 없으면 0.</li>
-</ul>
-</li>
-</ul>
-<h3 id="m3">M3. TUI 기본 화면</h3>
-<ul>
-<li>9.1~9.3 화면, 8장 행 목록, 접기, 이동, 커서, 상태줄, <code>i</code> 편집, <code>:w</code>, <code>u</code>, 15장 CLI <code>open</code>, <code>sample</code>, <code>bench</code>.</li>
-<li>검수:<ul>
-<li>2만 행 샘플(부록 B 생성기)에서 시작 1.5초 이내, <code>j</code> 반복 시 끊김 없음(14장).</li>
-<li>Textual <code>run_test()</code>로 키 시퀀스를 넣어 화면 스냅샷 비교: 초기 화면, <code>zR</code> 후, <code>i</code>로 NAME 편집 후.</li>
-<li>한글 DESC가 들어간 행에서 열 정렬이 깨지지 않는다.</li>
-</ul>
-</li>
-</ul>
-<h3 id="m4">M4. 선택과 일괄 편집</h3>
-<ul>
-<li>12.3 선택 모드, <code>c</code>/<code>d</code>/<code>&gt;</code>/<code>&lt;</code>/<code>y</code>/<code>p</code>/<code>.</code>, <code>:set</code>, <code>:shift</code>, <code>:seq</code>, <code>:inst</code>.</li>
-<li>9.11 그 자리 편집, 9.12 셀/문자 단위, 7.12~7.15, 12.7 키 해석.</li>
-<li>검수:<ul>
-<li>7장 메시지 형식 그대로 나오는지, 블록 선택에서 해당 없는 칸 건너뜀 수가 맞는지 스냅샷·단위 테스트.</li>
-<li>셀 블록: uart0 INT_STAT 필드 3행의 DESC를 블록 <code>d</code> → 3칸이 비고 <code>u</code> 한 번에 복구. NAME 3칸에 <code>I</code> <code>X_</code> → 모두 <code>X_</code> 접두.</li>
-<li>셀 블록 복사: INT_STAT 필드 3행의 SW를 <code>y</code>, INT_EN 첫 필드 SW 칸에서 <code>p</code> → INT_EN 필드 3개 SW가 <code>W1C</code>.</li>
-<li>문자 블록: <code>TX_DONE</code>·<code>RX_AVAIL</code>·<code>OVR</code> 3행의 NAME에서 글자 2~6을 블록으로 잡으면(짧은 <code>OVR</code>이 있어도) 범위가 5글자로 유지되고, <code>d</code> 결과는 <code>TX</code>·<code>RXL</code>·<code>OV</code>.</li>
-<li>문자 단위 <code>x</code>·<code>r</code>·<code>a</code>: <code>BAUD_DIV</code>에서 글자 3에 <code>x</code> → <code>BAU_DIV</code>, <code>rQ</code> → <code>BAUQDIV</code>, 끝에서 <code>a</code> <code>_X</code> → <code>BAUD_DIV_X</code>.</li>
-<li>그 자리 편집: <code>i</code>로 연 입력창이 대상 칸 위치에 겹치고, 블록 <code>c</code> 중 나머지 칸에 미리보기가 보이며, 바깥 클릭 확정 시 원래 행에 적용된다.</li>
-<li>한글 자판 상태의 <code>ㅓ</code>가 <code>j</code>로, <code>Ctrl+ㅍ</code>이 블록 선택으로 동작한다. 붙여넣기 이벤트만 와도 블록 선택이 시작된다.</li>
-</ul>
-</li>
-</ul>
-<h3 id="m5">M5. 열 관리와 필터</h3>
-<ul>
-<li>9.4~9.7 뷰, 숨김, 빈 열 자동 접기, <code>gc</code> 팝업, <code>K</code> 패널, 12.5 필터, <code>]e</code>, 7.16·7.17·12.6 찾기·찾아 바꾸기, 9.13 찾기 강조.</li>
-<li>검수:<ul>
-<li>사용자 정의 열 30개를 추가한 프로젝트에서 <code>gc</code>로 켜고 끄기, 순서 바꾸기, 개인 뷰 저장 후 재시작해도 유지.</li>
-<li><code>⋮n</code> 표시 개수가 숨긴 열 수와 맞다.</li>
-<li>필터 <code>\acc:W1C</code> 결과 행 수가 핵심 함수 결과와 같다.</li>
-<li>찾기: 큰 샘플(부록 B)에서 접힌 <code>ddrc0</code> 안의 레지스터 이름을 <code>/</code>로 찾으면 그 행이 펼쳐져 커서가 간다. <code>n</code>/<code>N</code>이 순환한다.</li>
-<li>치환: <code>:%s/TX_DONE/TX_FIN/gn NAME</code> → <code>일치 2곳 · 2칸</code>, 같은 명령에서 <code>n</code>을 빼면 두 정의가 바뀌고 <code>u</code> 한 번에 복구. <code>:%s/RW/XX/g SW</code> → 값 검증으로 모두 건너뛰고 데이터 불변.</li>
-</ul>
-</li>
-</ul>
-<h3 id="m6">M6. 가져오기·생성기·마감</h3>
-<ul>
-<li>11장 전체, <code>:diff</code>, <code>:problems</code>, 외부 변경 감지, 백업, 도움말.</li>
-<li>선택: 리플 이동 미리보기(7.5), SystemRDL/IP-XACT 내보내기, HTML 문서, PyInstaller 배포.</li>
-<li>검수:<ul>
-<li>사용자가 준 실제 엑셀 하나를 매핑 파일로 가져와 다시 <code>csv_legacy</code>로 내보내면, 원래 CSV와 값이 같다(열 순서·형식 포함).</li>
-<li>레지스터 맵 포맷 시트를 매핑 파일 없이 가져온 뒤 <code>export sheet</code>로 내보내면, 원래 시트와 값이 같다(열 순서·빈 셀 표기와 register 행의 <code>Reset Value</code>·<code>Access</code>는 제외).</li>
-<li>RTL: 쓰기 충돌, 배열 출력의 이전 값 유지와 리셋 값, 덮어쓰기를 각각 시뮬레이션으로 확인한다.</li>
-<li>C 헤더 생성 결과를 C 컴파일러로 컴파일해 오류가 없다.</li>
-</ul>
-</li>
-</ul>
 </section><section class="sec"><h2 id="s14">14. 성능 기준 <span class="must">반드시</span></h2>
 <p>기준 데이터: 부록 B 생성기로 만든 레지스터 5,880개(인스턴스 펼침 기준. 맵 정의로는 2,901개), 필드 약 14,000개, 모두 펼치면 약 2만 행. 일반 노트북·서버 터미널.</p>
 <div class="scroll"><table>
@@ -3131,14 +3019,7 @@ maps:
 </li>
 <li>브라우저 파일럿: https://claude.ai/artifact/F14j2ZdjB5TuCrEjaCcRBC (2026-12-17 판에 v1.9 기능 반영: <code>Tab</code> 단위 전환, 블록 편집, 찾기·치환, 그 자리 편집)</li>
 </ul>
-</section><section class="sec"><h2 id="app-d">부록 D. 구현 AI에게 줄 첫 지시 예시</h2>
-<pre data-lang="text"><code>이 저장소에 regforge-tui-spec.html 사양서와
-spreadsheet-column-reference.md 레지스터 맵 포맷 문서가 있다.
-0장의 규칙을 지키고, 13장 M1 범위만 구현해라.
-M1 검수 기준을 모두 자동 테스트로 만들고 통과시킨 뒤,
-남은 질문과 내린 결정을 docs/decisions.md에 정리해라.
-</code></pre></section>
-</div></main>
+</section></div></main>
 
 <footer><div class="wrap">
 <p>v2.0은 이 페이지에서 직접 고쳤습니다. 원래의 프로젝트 문서 <code>spec/regforge-tui-spec.md</code>(v1.9)에는 아직 반영되지 않았으므로, 다르면 이 페이지가 기준입니다. 레지스터 맵 포맷은 <code>spreadsheet-column-reference.md</code>를 따릅니다.</p>
