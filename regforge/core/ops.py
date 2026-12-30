@@ -105,7 +105,7 @@ _EXAMPLES = {
     "port": "port: 이름, port: 이름[7:4]",
     "net": "port: 이름, field: 레지스터.필드",
     "net_active": "port: 이름, port activelow: 이름",
-    "mux": "port: sel[1:0]",
+    "mux": "port: a[1:0], port: b[2:0]",
     "override": "port: 이름, field: 레지스터.필드",
     "bits": "7:4",
 }

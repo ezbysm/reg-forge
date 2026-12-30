@@ -90,7 +90,12 @@ def test_field_values(s, path, col, text, read, expected):
         ("uart0", "MAP", "nope", "없는 맵"),
         ("uart0", "MAP", "soc_top", "없는 맵"),
         ("uart0#CTRL.EN", "IN", "wire", "형식 오류 · 예: port: 이름"),
-        ("uart0#CTRL.EN", "MUX", "port: a", "형식 오류 · 예: port: sel[1:0]"),
+        (
+            "uart0#CTRL.EN",
+            "MUX",
+            "port: a[1:0], b[1:0]",
+            "형식 오류 · 예: port: a[1:0], port: b[2:0]",
+        ),
         ("uart0#CTRL.EN", "BITS", "x", "형식 오류 · 예: 7:4"),
         ("uart0#CTRL.EN", "RESET", "zz", "숫자가 아님"),
         ("uart0#CTRL", "OFF", "-4", "음수"),

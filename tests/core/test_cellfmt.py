@@ -82,10 +82,14 @@ CORPUS = [
     "port: [1:0]",
     "port: a [1:0]",
     "port activelow: a[2]",
+    "port: a[1:0], port: b[2:0]",
+    "PORT:a[1:0] ,port : b[0][2:0]",
     "port: a[1:0], b[2:0]",
+    "port: a[1:0],",
+    "port: a[1:0] port: b[2:0]",
     "port: a[0]",
     "port: a[0][2:0]",
-    "port: a[1][0][2:0], b[1:0]",
+    "port: a[1][0][2:0], port: b[1:0]",
     "port: a[1:0][2:0]",
     "port: a[0][2]",
     "port: ovr[4:0]",
@@ -116,3 +120,11 @@ def test_agrees_with_reference_parser(label):
         for row_type in (None, "register", "configuration"):
             args = (label, text, row_type)
             assert outcome(cellfmt.parse_cell, *args) == outcome(reference, *args), args
+
+
+def test_every_selector_has_its_own_port_prefix():
+    parsed = cellfmt.parse_cell("Mux Selection", "port: a[1:0], port: b[0][2:0]")
+    assert parsed == (("a", (), (1, 0)), ("b", (0,), (2, 0)))
+    for text in ("port: a[1:0], b[0][2:0]", "a[1:0], port: b[2:0]", "port: a[1:0],"):
+        with pytest.raises(ValueError):
+            cellfmt.parse_cell("Mux Selection", text)

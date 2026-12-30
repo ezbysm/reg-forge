@@ -84,7 +84,7 @@ def array(mux, *missing):
     ))  # fmt: skip
 
 
-ONE, TWO = "port: tx_sel[1:0]", "port: tx_sel1[1:0], tx_sel0[2:0]"
+ONE, TWO = "port: tx_sel[1:0]", "port: tx_sel1[1:0], port: tx_sel0[2:0]"
 
 
 @pytest.mark.parametrize(
@@ -101,7 +101,7 @@ def test_one_bit_fields_and_a_range_mean_the_same():
     lines = [f'"t[{n}][3:0]": {{ bits: "{n * 4 + 3}:{n * 4}", sw: RW, attrs: {{ MUX: "%s" }} }}'
              for n in range(2)]  # fmt: skip
     assert ids(fields_ip(*(x % "port: a[0:0]" for x in lines))) == []
-    assert ids(fields_ip(*(x % "port: a[0:0], b[1:0]" for x in lines))) == []
+    assert ids(fields_ip(*(x % "port: a[0:0], port: b[1:0]" for x in lines))) == []
 
 
 def test_override_width_follows_the_whole_output():
@@ -265,7 +265,7 @@ def shaped(sizes, tail, width, selectors, attrs=""):
     names = ["t" + "".join(f"[{i}]" for i in n) + tail for n in product(*map(range, sizes))]
     if selectors:
         attrs += (
-            'MUX: "port: ' + ", ".join(f"s{i}[{w - 1}:0]" for i, w in enumerate(selectors)) + '"'
+            'MUX: "' + ", ".join(f"port: s{i}[{w - 1}:0]" for i, w in enumerate(selectors)) + '"'
         )
     return gear(*((n, f"{i * width + width - 1}:{i * width}") for i, n in enumerate(names)),
                 attrs=f"{{ {attrs} }}")  # fmt: skip
@@ -354,7 +354,7 @@ def test_selector_mistakes_are_found_before_generating():
     ]
     twice = gear(*((f"t[{a}][{b}]", f"{a * 6 + b * 3 + 2}:{a * 6 + b * 3}")
                    for a in range(2) for b in range(2)),
-                 attrs='{ MUX: "port: s[0:0], s[0:0]" }')  # fmt: skip
+                 attrs='{ MUX: "port: s[0:0], port: s[0:0]" }')  # fmt: skip
     assert [(i.id, i.message) for i in validate(twice).all] == [
         ("E-MUX-DUP", "같은 선택 신호 반복 s")
     ]
@@ -443,9 +443,9 @@ def test_one_mux_may_use_two_elements_but_not_one_twice():
         return gear(*((f"t[{a}][{b}]", f"{n * 2 + 1}:{n * 2}") for n, (a, b) in names),
                     attrs=f'{{ MUX: "port: {mux}" }}')  # fmt: skip
 
-    assert ids(grid("s[0][1:0], s[1][1:0]")) == []
-    assert ids(grid("s[0][1:0], s[0][1:0]")) == ["E-MUX-DUP"]
-    assert [(i.id, i.message) for i in validate(grid("s[0][0:0], s[1][0:0]")).all] == [
+    assert ids(grid("s[0][1:0], port: s[1][1:0]")) == []
+    assert ids(grid("s[0][1:0], port: s[0][1:0]")) == ["E-MUX-DUP"]
+    assert [(i.id, i.message) for i in validate(grid("s[0][0:0], port: s[1][0:0]")).all] == [
         ("E-MUX-WIDTH", "선택 신호 폭 부족 · s[1]는 2비트 이상")
     ]
 

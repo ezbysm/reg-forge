@@ -94,7 +94,7 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 
 | 라벨 | 타입 | 입력 예 | 의미 | 적용 객체 |
 |---|---|---|---|---|
-| `Mux Selection` | [Mux Selection](#mux-selection) | `port: tx_sel[1:0]`, `port: tx_sel1[1:0], tx_sel0[2:0]` | 배열로 나열한 field 중 하나를 골라 출력 포트로 내보내는 선택 신호 | field |
+| `Mux Selection` | [Mux Selection](#mux-selection) | `port: tx_sel[1:0]`, `port: tx_sel1[1:0], port: tx_sel0[2:0]` | 배열로 나열한 field 중 하나를 골라 출력 포트로 내보내는 선택 신호 | field |
 | `Override Enable` | [Override Enable](#override-enable) | `port: ovr_en`, `field: dbg.ovr_en` | 1이면 field 값 대신 `Override Value`를 출력한다 | field |
 | `Override Value` | [Override Value](#override-value) | `port: ovr_val`, `field: dbg.ovr_val` | 대신 출력할 값 | field |
 
@@ -134,7 +134,7 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 | [Identifier](#identifier) | `control_register`, `key[127:96]`, `test[3][4]` | 이름, 배열 번호들, 비트 구간 | 미지정 |
 | [String](#string) | 자유 텍스트 | 문자열 | 미지정 |
 | [Type](#38-type) | `addressmap`, `register`, `configuration`, `status`, `constant` | 객체 종류 | 오류 |
-| [Mux Selection](#mux-selection) | `port: a[1:0], b[0][2:0]` | (이름, 배열 번호들, 비트 구간)의 목록 | 선택 없음 |
+| [Mux Selection](#mux-selection) | `port: a[1:0], port: b[0][2:0]` | (이름, 배열 번호들, 비트 구간)의 목록 | 선택 없음 |
 | [Override Enable](#override-enable) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
 | [Override Value](#override-value) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
 
@@ -335,7 +335,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 |---|---|---|
 | 없음 | 없음 | `gain[2:0][2:0][7:0]` |
 | `port: a[1:0]` | `a`가 두 번째 번호 | `gain[2:0][7:0]` |
-| `port: a[1:0], b[1:0]` | `a`가 첫 번째, `b`가 두 번째 번호 | `gain[7:0]` |
+| `port: a[1:0], port: b[1:0]` | `a`가 첫 번째, `b`가 두 번째 번호 | `gain[7:0]` |
 
 `Mux Selection`이 없는 배열:
 
@@ -380,7 +380,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 
 #### Mux Selection
 
-`port:` 뒤에 선택 신호를 적는다. 둘 이상이면 쉼표로 구분한다.
+`port:` 뒤에 선택 신호를 적는다. 둘 이상이면 신호마다 `port:`를 붙이고 쉼표로 구분한다. `port: a[1:0], b[1:0]`처럼 뒤쪽 신호의 `port:`를 생략하면 오류다.
 
 - **모든 선택 신호에 비트 폭을 `[msb:lsb]`로 적어야 한다.** 다른 열의 `port:`와 다른 특별한 규칙이다. 1비트 신호도 `sel[0:0]`으로 적는다.
 - 선택 신호에도 배열 번호를 붙일 수 있다. `i_tx_gear[0][2:0]`은 포트 `i_tx_gear`의 0번 원소다. 마지막 대괄호가 비트 폭이고, 그 앞은 모두 배열 번호다. 자세한 규칙은 [배열로 적은 선택 신호](#배열로-적은-선택-신호)에 있다.
@@ -396,7 +396,7 @@ register 크기를 넘는 field는 여러 register에 나눠 적는다. 각 조�
 | Mux Selection | 고르는 것 | 출력 포트 |
 |---|---|---|
 | `port: tx_sel[1:0]` | `tx_sel`이 첫 번째 번호(3–0)를 고른다 | `test[4:0]` |
-| `port: tx_sel1[1:0], tx_sel0[2:0]` | `tx_sel1`이 첫 번째 번호(3–0), `tx_sel0`이 두 번째 번호(4–0)를 고른다 | `test[0:0]` |
+| `port: tx_sel1[1:0], port: tx_sel0[2:0]` | `tx_sel1`이 첫 번째 번호(3–0), `tx_sel0`이 두 번째 번호(4–0)를 고른다 | `test[0:0]` |
 
 8비트 field `test[0][0]`부터 `test[1][7]`까지 있을 때:
 
@@ -638,14 +638,14 @@ net_with_active = connection(_PORT | _LOW | _REF | _NUM)
 
 # ---- 사용자 속성 ------------------------------------------------------
 def mux_selection(s):                         # ((이름, 배열 번호들, (msb, lsb)), ...)
-    m = re.fullmatch(r"port\s*:\s*(.+)", s, re.I)
     signals = []
-    for part in m[1].split(",") if m else [""]:
-        n = re.fullmatch(r"\s*([^\[\]\s]+)((?:\[[0-9]+\])*)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])\s*", part)
-        if not n:
-            raise ValueError(f"port: 이름[msb:lsb] 꼴이 아님: {s!r}")
-        numbers = tuple(int(i) for i in re.findall(r"[0-9]+", n[2]))
-        signals.append((identifier(n[1]), numbers, position(n[3])))
+    for part in s.split(","):
+        m = re.fullmatch(r"port\s*:\s*([^\[\]\s]+)((?:\[[0-9]+\])*)(\[\s*[0-9]+\s*:\s*[0-9]+\s*\])",
+                         part.strip(), re.I)
+        if not m:
+            raise ValueError(f"신호마다 port: 이름[msb:lsb] 꼴이어야 함: {s!r}")
+        numbers = tuple(int(i) for i in re.findall(r"[0-9]+", m[2]))
+        signals.append((identifier(m[1]), numbers, position(m[3])))
     return tuple(signals)
 
 def override_value(s):                        # (종류, 이름 또는 경로, 비트 구간 또는 None)

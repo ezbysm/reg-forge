@@ -223,7 +223,7 @@ def test_array_output_is_registered_and_holds(tmp_path):
 
 @needs_simulator
 def test_two_selectors_pick_one_bit(tmp_path):
-    project = fields_ip(*(x % "port: a[1:0], b[1:0]" for x in ARRAY))
+    project = fields_ip(*(x % "port: a[1:0], port: b[1:0]" for x in ARRAY))
     simulate(tmp_path, project, """\
     check("reset", t_o, 1);
     write(0, 9'b100_000_000);
@@ -253,7 +253,7 @@ def test_a_mux_without_index_0_starts_from_the_lowest_index(tmp_path):
 def test_the_first_selector_is_the_upper_part_of_the_lowest_index(tmp_path):
     lines = [
         f'"t[{a}][{b}]": {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, reset: {n + 1}, '
-        'attrs: { MUX: "port: a[1:0], b[1:0]", OUT: "port:" } }'
+        'attrs: { MUX: "port: a[1:0], port: b[1:0]", OUT: "port:" } }'
         for n, (a, b) in enumerate([(1, 0), (0, 2), (2, 1)])
     ]
     simulate(tmp_path, fields_ip(*lines), """\
@@ -524,7 +524,7 @@ def cube(attrs, tail=""):
 @pytest.mark.parametrize(
     ("mux", "shape"),
     [("", "[1:0][1:0][1:0][1:0]"), ("s[0:0]", "[1:0][1:0][1:0]"),
-     ("s[0:0], u[0:0]", "[1:0][1:0]"), ("s[0:0], u[0:0], v[0:0]", "[1:0]")],
+     ("s[0:0], port: u[0:0]", "[1:0][1:0]"), ("s[0:0], port: u[0:0], port: v[0:0]", "[1:0]")],
 )  # fmt: skip
 def test_unselected_numbers_become_port_dimensions(tail, mux, shape):
     override = 'OUT: "port:", OVR_EN: "port: oe", OVR_VAL: "port: ov"'
@@ -634,7 +634,7 @@ def test_two_elements_can_select_two_numbers(tmp_path):
     names = [(a, b) for a in range(2) for b in range(3)]
     project = fields_ip(*(
         f'"t[{a}][{b}]": {{ bits: "{n * 4 + 3}:{n * 4}", sw: RW, reset: {n + 1}, '
-        'attrs: { OUT: "port:", MUX: "port: s[1][1:0], s[0][1:0]" } }'
+        'attrs: { OUT: "port:", MUX: "port: s[1][1:0], port: s[0][1:0]" } }'
         for n, (a, b) in enumerate(names)
     ))  # fmt: skip
     simulate(tmp_path, project, """\
