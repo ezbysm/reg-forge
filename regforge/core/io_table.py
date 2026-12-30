@@ -374,14 +374,14 @@ def merge_equal_maps(project: Project) -> None:
         inst.map = renamed.get(inst.map, inst.map)
 
 
-def _user_labels(project: Project) -> dict[str, str]:
+def _user_labels(project: Project, instances: list[Instance]) -> dict[str, str]:
     """포맷에 없는 속성의 키 → 시트 라벨. 선언된 열 순서 뒤에 이름 순서."""
     used = {k for m in project.maps.values() for k in m.attrs}
     used |= {k for m in project.maps.values() for r in m.registers for k in r.attrs}
     used |= {
         k for m in project.maps.values() for r in m.registers for f in r.fields for k in f.attrs
     }
-    used |= {k for i in project.top.instances for k in i.attrs}
+    used |= {k for i in instances for k in i.attrs}
     used -= set(_KEY_OF.values())
     declared = [a for a in project.config.registry if not a.builtin and a.key in used]
     labels = {a.key: a.label or a.key for a in declared}
@@ -393,15 +393,19 @@ def _to_zero(fld: Field) -> str:
     return "true" if value is True else value if isinstance(value, str) else ""
 
 
-def sheet_rows(project: Project) -> list[list[str]]:
-    """인스턴스(배열은 요소)마다 addressmap 하나로 펼친 시트. 열은 포맷의 라벨 그대로다."""
-    missing = [i.name for i in project.top.instances if i.map not in project.maps]
+def sheet_rows(project: Project, maps: bool = False) -> list[list[str]]:
+    """인스턴스(배열은 요소)마다 addressmap 하나로 펼친 시트. 열은 포맷의 라벨 그대로다.
+
+    maps이면 펼치지 않고 맵마다 한 번만 적는다. 맵에는 주소가 없어 Offset은 비어 있다.
+    """
+    instances = [] if maps else project.top.instances
+    missing = [i.name for i in instances if i.map not in project.maps]
     if missing:
         raise TableError([f"없는 맵을 가리키는 인스턴스: {', '.join(missing)}"])
     # 시트에 적을 자리가 없는 틀린 값. 나머지 틀린 값은 적힌 그대로 내보낸다
     lost = [
         i.name
-        for i in project.top.instances
+        for i in instances
         if i.extra or i.bad.keys() - {"OFF"} or i.bad.get("OFF") == ""  # 빈칸은 배치하지 않은 맵
     ]
     lost += [m.name for m in project.maps.values() if m.extra]
@@ -412,7 +416,7 @@ def sheet_rows(project: Project) -> list[list[str]]:
     if lost or project.top.bad or project.top.extra:
         names = ", ".join(lost[:3]) or project.name
         raise TableError([f"시트에 적을 수 없는 값이 있음: {names} · :problems 에서 고치기"])
-    users = _user_labels(project)
+    users = _user_labels(project, instances)
     header = [*SHEET_ORDER, *users.values()]
     rows = [header]
 
@@ -446,7 +450,7 @@ def sheet_rows(project: Project) -> list[list[str]]:
                     Title=fld.title, Description=fld.description, **signals)  # fmt: skip
 
     placed = set()
-    for inst in sorted(project.top.instances, key=lambda i: i.offset):
+    for inst in sorted(instances, key=lambda i: i.offset):
         regmap = project.maps[inst.map]
         placed.add(regmap.name)
         for n in range(inst.dim):
@@ -464,14 +468,19 @@ _BRACKET = re.compile(r"\[\s*[0-9]+\s*(?::\s*[0-9]+\s*)?\]")
 
 
 def export_sheet(
-    project: Project, path: str | Path, columns: list[str] | None = None, flat: bool = False
+    project: Project,
+    path: str | Path,
+    columns: list[str] | None = None,
+    flat: bool = False,
+    maps: bool = False,
 ) -> None:
-    """columns는 쓸 열과 순서(짧은 열 키나 라벨), flat은 대괄호를 밑줄로 바꾸기."""
-    rows = sheet_rows(project)
+    """columns는 쓸 열과 순서(짧은 열 키나 라벨), flat은 대괄호를 밑줄로 바꾸기, maps는
+    인스턴스로 펼치지 않고 맵마다 한 번만 쓰기."""
+    rows = sheet_rows(project, maps)
     if flat:
         rows = _flat(rows)
     if columns is not None:
-        rows = _chosen(rows, columns, _user_labels(project))
+        rows = _chosen(rows, columns, _user_labels(project, project.top.instances))
     write_rows(path, rows)
 
 
@@ -479,7 +488,7 @@ def _chosen(rows: list[list[str]], columns: list[str], users: dict[str, str]) ->
     header = rows[0]
     known = {label.casefold(): label for label in header}
     known |= {key.casefold(): label for label, key in _KEY_OF.items()}
-    known |= {key.casefold(): label for key, label in users.items()}
+    known |= {key.casefold(): label for key, label in users.items() if label in header}
     wrong = [c for c in columns if c.strip().casefold() not in known]
     if wrong or not columns:
         raise TableError([f"시트에 없는 열: {', '.join(wrong) or '(빈칸)'}"])

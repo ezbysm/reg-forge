@@ -100,6 +100,7 @@ COMMANDS = [
     ("csv", "내보낼 CSV 미리보기"),
     ("export 파일.csv", "레지스터 맵 시트로 내보내기. :export! 는 덮어쓰기"),
     ("export 파일.csv cols=NAME,BITS flat", "고른 열만, 대괄호는 밑줄로 바꿔 내보내기"),
+    ("export 파일.csv maps", "인스턴스로 펼치지 않고 맵마다 한 번만 내보내기"),
     ("export 파일.html", "펌웨어용 HTML 문서로 내보내기"),
     ("import 파일.csv [이름] [base=주소]", "CSV로 새 IP 파일을 만들어 열기"),
     ("s/찾을말/바꿀말/[gin] [열,열]", "선택 범위에서 찾아 바꾸기. :%s 는 전체"),

@@ -434,3 +434,53 @@ def test_names_that_become_equal_are_refused(tmp_path):
     with pytest.raises(io_table.TableError, match=r"t\[0\].*t_0"):
         exported(tmp_path, fields_ip(*lines), flat=True)
     assert len(exported(tmp_path, fields_ip(*lines))[1]) == 4
+
+
+TWICE = """\
+ip: chip
+base: 0x1000
+instances:
+  ch: { map: m, offset: 0x100, dim: 3, attrs: { OWNER: kim } }
+  solo: { map: m, offset: 0x0 }
+maps:
+  spare: { size: 0x4, registers: {} }
+  m:
+    size: 0x100
+    title: 채널
+    registers:
+      R:
+        offset: 0x4
+        fields:
+          "t[0]": { bits: "0", sw: RW, attrs: { OUT: "port:" } }
+"""
+
+
+def test_maps_are_exported_once_without_an_address(tmp_path):
+    header, rows = exported(tmp_path, loads(TWICE), maps=True)
+    assert [(r["Identifier"], r["Type"], r["Offset"]) for r in rows] == [
+        ("spare", "addressmap", ""), ("m", "addressmap", ""),
+        ("R", "register", "0x4"), ("t[0]", "configuration", ""),
+    ]  # fmt: skip
+    assert rows[1]["Title"] == "채널"
+    assert "OWNER" not in header  # 인스턴스의 속성은 맵의 것이 아니다
+    _, rows = exported(tmp_path, loads(TWICE), maps=True, columns=["NAME"], flat=True)
+    assert [r["Identifier"] for r in rows] == ["spare", "m", "R", "t_0"]
+
+
+def test_exported_maps_come_back_as_the_same_maps(tmp_path):
+    project = projects.load(SMALL)
+    io_table.export_sheet(project, tmp_path / "o.csv", maps=True)
+    back = io_table.import_sheet(tmp_path / "o.csv", "again", 0).project
+    assert list(back.maps) == list(project.maps) and not back.top.instances
+    for name, regmap in project.maps.items():
+        assert [(r.name, r.offset, [(f.name, f.msb, f.lsb, f.sw, f.reset) for f in r.fields])
+                for r in sorted(regmap.registers, key=lambda r: r.offset)] == [
+                (r.name, r.offset, [(f.name, f.msb, f.lsb, f.sw, f.reset) for f in r.fields])
+                for r in back.maps[name].registers]  # fmt: skip
+
+
+def test_maps_can_be_exported_when_an_instance_is_wrong(tmp_path):
+    project = projects.load(SMALL)
+    project.top.instances[0].map = "gone"
+    _, rows = exported(tmp_path, project, maps=True)
+    assert [r["Identifier"] for r in rows if r["Type"] == "addressmap"] == list(project.maps)

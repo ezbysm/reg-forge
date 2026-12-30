@@ -77,5 +77,9 @@ def test_export_options_choose_columns_and_flatten_names(capsys, tmp_path):
     assert out.read_text(encoding="utf-8-sig").splitlines()[0] == "Identifier,Output Port"
     code, text = run(capsys, "export", "csv", SMALL, out, "--cols", "NAME,ADDR")
     assert code == 1 and "ADDR" in text
-    code, text = run(capsys, "export", "html", SMALL, tmp_path / "o.html", "--flat")
-    assert code == 1 and "csv" in text and not (tmp_path / "o.html").exists()
+    for option in ("--flat", "--maps"):
+        code, text = run(capsys, "export", "html", SMALL, tmp_path / "o.html", option)
+        assert code == 1 and "csv" in text and not (tmp_path / "o.html").exists()
+    code, _ = run(capsys, "export", "csv", SMALL, out, "--maps", "--cols", "NAME")
+    names = out.read_text(encoding="utf-8-sig").splitlines()
+    assert code == 0 and names.count("uart_map") == 1 and "uart0" not in names

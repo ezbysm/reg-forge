@@ -210,8 +210,9 @@ regforge export sheet peri.reg.yaml out.xlsx
 - `--dedupe`를 붙이면 내용이 같은 맵을 하나로 합칩니다.
 - `--cols NAME,BITS,OUT`을 붙이면 고른 열만 적은 순서대로 내보냅니다. 화면의 열 이름이나 시트의 라벨(`"Output Port"`)로 적습니다.
 - `--flat`을 붙이면 `Identifier`, `Input Value`, `Output Port`, `Load Enable`의 대괄호를 밑줄로 바꿉니다. `test[0][2][4:0]`은 `test_0_2_4_0`이 됩니다. 이렇게 만든 파일은 다른 도구에 넘기는 용도이며, 다시 가져오면 배열이 살아나지 않습니다.
-- 편집 화면에서는 `:export out.csv cols=NAME,BITS,OUT flat`처럼 적습니다.
-- 내보내면 배열은 인스턴스 여러 개로 풀립니다. 원본은 항상 YAML 파일로 관리하세요.
+- `--maps`를 붙이면 인스턴스로 펼치지 않고 맵마다 한 번만 내보냅니다. `Identifier`는 맵 이름이고, 맵에는 주소가 없으므로 `Offset`은 비어 있습니다.
+- 편집 화면에서는 `:export out.csv cols=NAME,BITS,OUT flat maps`처럼 적습니다.
+- `--maps` 없이 내보내면 배열은 인스턴스 여러 개로 풀립니다. 원본은 항상 YAML 파일로 관리하세요.
 
 ## 펌웨어용 HTML 문서
 
@@ -279,7 +280,7 @@ regforge gen peri.reg.yaml
 | `regforge new 이름.reg.yaml` | 빈 IP 파일 만들기 |
 | `regforge check 파일...` | 검사만 하기. `--json`도 됩니다 |
 | `regforge import 원본 --out 이름.reg.yaml` | 엑셀이나 CSV 가져오기 |
-| `regforge export sheet\|csv\|html 파일 출력` | 내보내기. `sheet`와 `csv`는 `--cols`로 열을 고르고 `--flat`으로 대괄호를 밑줄로 바꿈 |
+| `regforge export sheet\|csv\|html 파일 출력` | 내보내기. `sheet`와 `csv`는 `--cols`로 열을 고르고 `--flat`으로 대괄호를 밑줄로 바꾸며 `--maps`로 맵마다 한 번만 내보냄 |
 | `regforge gen 파일` | 코드 생성 |
 
 자세한 옵션은 `regforge import --help`처럼 확인합니다.

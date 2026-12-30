@@ -70,6 +70,8 @@ async def test_export_takes_columns_and_flat_names(running, folder):
         assert "내보냄" in d.message
         await d.command('export b.csv flat cols="Load Enable,name"')
         assert "내보냄" in d.message
+        await d.command("export m.csv maps")
+        assert "내보냄" in d.message
         for wrong in ("cols=NAME,NOPE", "cols=", "colour=1", "flat=1", "cols=NAME cols=SW"):
             await d.command(f"export c.csv {wrong}")
             assert d.app.message_level == "error" and "내부 오류" not in d.message, wrong
@@ -78,6 +80,8 @@ async def test_export_takes_columns_and_flat_names(running, folder):
         assert d.app.message_level == "error" and ".csv" in d.message
     assert list(rows_of(folder / "a.csv")[0]) == ["Identifier", "Access", "Output Port"]
     assert list(rows_of(folder / "b.csv")[0]) == ["Load Enable", "Identifier"]
+    tops = [r["Identifier"] for r in rows_of(folder / "m.csv") if r["Type"] == "addressmap"]
+    assert tops.count("uart_map") == 1 and "uart0" not in tops
     assert not (folder / "c.csv").exists() and not (folder / "c.html").exists()
 
 

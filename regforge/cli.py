@@ -144,8 +144,8 @@ def cmd_export(args: argparse.Namespace) -> int:
     from . import gen
     from .core import io_table
 
-    if (args.cols is not None or args.flat) and args.kind not in ("csv", "sheet"):
-        return _fail("--cols와 --flat은 csv와 sheet에만 쓸 수 있음")
+    if (args.cols is not None or args.flat or args.maps) and args.kind not in ("csv", "sheet"):
+        return _fail("--cols, --flat, --maps는 csv와 sheet에만 쓸 수 있음")
     try:
         project = projects.load(args.file, args.config)
         if args.kind == "html":
@@ -153,7 +153,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         elif args.kind != "csv_legacy":
             try:
                 columns = None if args.cols is None else args.cols.split(",")
-                io_table.export_sheet(project, args.out, columns, args.flat)
+                io_table.export_sheet(project, args.out, columns, args.flat, args.maps)
             except io_table.TableError as e:
                 return _fail(f"{args.file} · {e}")
         else:
@@ -237,6 +237,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--flat",
         action="store_true",
         help="이름과 포트의 대괄호를 밑줄로: test[4:0] → test_4_0",
+    )
+    export.add_argument(
+        "--maps", action="store_true", help="인스턴스로 펼치지 않고 맵마다 한 번만 내보내기"
     )
     add_config(export)
 
