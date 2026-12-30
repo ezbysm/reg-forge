@@ -500,6 +500,74 @@ def test_a_field_of_another_register_still_needs_its_register_name():
     assert found("S.B") == []
 
 
+def override_by(ref, s_lines, r_lines=()):
+    """R.A를 S의 필드로 덮어쓴다."""
+    attrs = f'{{ OVR_EN: "field: {ref}", OVR_VAL: "port: v" }}'
+    project = two_registers([rw("A", "0", attrs), *r_lines], s_lines)
+    return [(i.id, i.path, i.message) for i in validate(project).all]
+
+
+def test_an_override_may_name_any_field_of_the_map():
+    attrs = '{ OVR_EN: "field: E", OVR_VAL: "field: V" }'
+
+    def found(value):
+        return ids(two_registers([rw("A", "3:0", attrs)], [rw("E", "0"), rw("V", value)]))
+
+    assert found("7:4") == []
+    assert found("6:4") == ["E-OVR-WIDTH"]
+    assert override_by("none", [rw("E", "0")]) == [("E-REF-NOFIELD", "m/R.A", "없는 필드 none")]
+
+
+def test_a_name_used_by_two_registers_needs_its_register_name():
+    three = """\
+ip: chip
+base: 0
+instances:
+  a: { map: m, offset: 0 }
+maps:
+  m:
+    size: 0x40
+    registers:
+      R: { offset: 0, fields: { A: { bits: "0", sw: RW, attrs: %s } } }
+      S: { offset: 4, fields: { E: { bits: "0", sw: RW } } }
+      T: { offset: 8, fields: { E: { bits: "0", sw: RW } } }
+"""
+
+    def found(ref):
+        project = loads(three % f'{{ OVR_EN: "field: {ref}", OVR_VAL: "port: v" }}')
+        return [(i.id, i.path, i.message) for i in validate(project).all]
+
+    assert found("E") == [("E-REF-NOFIELD", "m/R.A", "같은 이름이 둘 이상 E · S.E처럼 적기")]
+    assert found("T.E") == []
+
+
+def test_an_override_looks_in_its_own_register_first():
+    assert override_by("E", [rw("E", "1:0")], [rw("E", "1")]) == []  # S.E라면 폭 오류다
+
+
+def test_a_split_field_keeps_its_short_name():
+    """나눠 적은 필드 전체는 이름만으로만 적을 수 있다. 다른 레지스터의 같은 이름보다 앞선다."""
+    attrs = '{ OVR_EN: "port: e", OVR_VAL: "field: key" }'
+    split = [rw("key[0]", "4"), rw("key[1]", "5")]
+    project = two_registers([rw("A", "1:0", attrs), *split], [rw("key", "0")])
+    assert ids(project) == []
+
+
+def test_a_muxed_array_does_not_hide_a_field_with_its_name():
+    mux = '{ MUX: "port: s[0:0]" }'
+    attrs = '{ OVR_EN: "field: t", OVR_VAL: "port: v" }'
+    project = two_registers(
+        [rw("A", "0", attrs), rw("t[0]", "2", mux), rw("t[1]", "3", mux)], [rw("t", "0")]
+    )
+    assert ids(project) == []
+
+
+def test_members_in_two_registers_may_share_a_field_of_the_map():
+    attrs = '{ OVR_EN: "field: E", OVR_VAL: "port: v" }'
+    lines = [rw("t[0]", "2:0", attrs), rw("E", "8")], [rw("t[1]", "2:0", attrs)]
+    assert ids(two_registers(*lines)) == []
+
+
 def test_a_short_name_that_means_two_things_is_an_error():
     line = 'A: { bits: "0", sw: RO, attrs: { IN: "field: %s" } }'
     split = [rw("key[0]", "0"), rw("key[1]", "1")]

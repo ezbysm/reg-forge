@@ -18,6 +18,7 @@ from regforge.core.validate import (
     connection,
     groups_of,
     is_whole,
+    owners_of,
     parsed,
     port_problems,
     ports_of,
@@ -122,6 +123,7 @@ class _Block:
         self.rtl, self.map = _rtl(project), regmap
         self.registers = sorted(regmap.registers, key=lambda r: r.offset)
         self.groups, self.selectors = groups_of(regmap), selectors_of(regmap)
+        self.owners = owners_of(regmap, self.groups)
         self.shared = ports_of(regmap, self.groups)
         self.merged: set[str] = set()  # 구간들을 합친 포트
         self.fields = {(r.name, f.name): (r, f) for r in self.registers for f in r.fields}
@@ -255,7 +257,7 @@ class _Block:
 
     def source(self, reg: Register, fld: Field, key: str, clock: str) -> str:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
-        kind, modifier, arg, bits = connection(reg, fld, key)
+        kind, modifier, arg, bits = connection(reg, fld, key, self.owners)
         where, group = self.where(reg, fld), self.group_of(fld)
         whole = group is not None and is_whole(group, key)
         sliced = whole and key == "IN"
@@ -364,7 +366,8 @@ class _Block:
             signal, width = storage_name(reg, fld), fld.width
             signal = self.to_domain(signal, width, clock, fld.reset or 0)
         dims = group.dims if group else ()
-        enable, value = connection(reg, fld, "OVR_EN"), connection(reg, fld, "OVR_VAL")
+        enable = connection(reg, fld, "OVR_EN", self.owners)
+        value = connection(reg, fld, "OVR_VAL", self.owners)
         if enable and value:
             chosen = self.override(value, width, clock, where, "OVR_VAL", dims)
             signal = f"{self.override(enable, 1, clock, where, 'OVR_EN')} ? {chosen} : {signal}"

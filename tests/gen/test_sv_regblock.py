@@ -440,6 +440,39 @@ def test_a_one_bit_group_connects_to_a_plain_port():
     assert shapes(rtl)["k_i"] == ("input", "") and "k_i[" not in rtl
 
 
+@needs_simulator
+def test_an_override_reaches_a_field_of_another_register_by_name(tmp_path):
+    project = loads("""\
+ip: chip
+base: 0
+instances:
+  a: { map: m, offset: 0 }
+maps:
+  m:
+    size: 0x20
+    registers:
+      R:
+        offset: 0
+        fields:
+          P:
+            bits: "1:0"
+            sw: RW
+            reset: 0x1
+            attrs: { OUT: "port:", OVR_EN: "field: DBG_EN", OVR_VAL: "field: DBG_VAL" }
+      S:
+        offset: 4
+        fields:
+          DBG_EN: { bits: "0", sw: RW, reset: 0x0 }
+          DBG_VAL: { bits: "5:4", sw: RW, reset: 0x2 }
+""")
+    simulate(tmp_path, project, """\
+    check("own value", r_p_o, 1);
+    write(4, 32'h21); @(negedge pclk);
+    check("overridden", r_p_o, 2); read(0, 32'h1);
+    write(4, 32'h31); @(negedge pclk); check("follows", r_p_o, 3);
+    write(4, 32'h30); @(negedge pclk); check("back", r_p_o, 1);""")  # fmt: skip
+
+
 # ---- 여러 비트짜리 배열 --------------------------------------------------
 def gear(attrs, resets=(0x5, 0x2)):
     """3비트 필드 tx_gear[0]은 레지스터 A에, tx_gear[1]은 B에 있다."""

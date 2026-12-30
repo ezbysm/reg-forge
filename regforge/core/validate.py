@@ -293,17 +293,32 @@ def has_field(reg: Register, name: str) -> bool:
     return name != RESERVED and any(f.name == name for f in reg.fields)
 
 
-def connection(reg: Register, fld: Field, key: str) -> Any:
-    """IN, LOAD, OVR_EN, OVR_VAL의 파싱 결과. 생략한 레지스터 이름을 채운다."""
+def owners_of(regmap: RegMap, groups: dict[str, Group]) -> dict[str, list[str]]:
+    """필드 이름 → 그 필드가 있는 레지스터들. `field: 이름`이 묶음 전체를 뜻하는 이름은 뺀다."""
+    found: dict[str, list[str]] = {}
+    for reg in regmap.registers:
+        for name in dict.fromkeys(f.name for f in reg.fields if f.name != RESERVED):
+            if name not in groups or groups[name].is_muxed:
+                found.setdefault(name, []).append(reg.name)
+    return found
+
+
+def connection(reg: Register, fld: Field, key: str, owners: dict[str, list[str]]) -> Any:
+    """IN, LOAD, OVR_EN, OVR_VAL의 파싱 결과. 생략한 레지스터 이름을 채운다.
+
+    OVR_EN과 OVR_VAL은 맵 안에 하나뿐인 이름이면 다른 레지스터의 필드도 찾는다.
+    """
     signal = parsed(fld, key)
     if not signal or signal is BAD or signal[0] != "field":
         return signal
-    return tuple(
-        (reg.name, *part)
-        if isinstance(part, tuple) and len(part) == 1 and has_field(reg, part[0])
-        else part
-        for part in signal
-    )
+
+    def full(path: tuple[str, ...]) -> tuple[str, ...]:
+        if len(path) == 1 and has_field(reg, path[0]):
+            return reg.name, *path
+        found = owners.get(path[0], ()) if len(path) == 1 and key in ("OVR_EN", "OVR_VAL") else ()
+        return (found[0], *path) if len(found) == 1 else path
+
+    return tuple(full(part) if isinstance(part, tuple) else part for part in signal)
 
 
 @dataclass
@@ -384,7 +399,7 @@ def is_whole(group: Group, key: str) -> bool:
     """
     if group.is_muxed:
         return key in WHOLE_KEYS
-    signals = {connection(r, f, key) for r, f in group.members}
+    signals = {connection(r, f, key, {}) for r, f in group.members}
     if len(signals) > 1:
         return False
     signal = next(iter(signals))
@@ -471,6 +486,7 @@ class _MapCheck(_Reporter):
         self.registry = project.config.registry
         self.map = regmap
         self.groups = groups_of(regmap)
+        self.owners = owners_of(regmap, self.groups)
         self._widths: dict[tuple[str, str], int] | None = None
 
     def report(self, id: str, reg: Register, fld: Field | None, message: str) -> None:
@@ -586,15 +602,23 @@ class _MapCheck(_Reporter):
             signal = parsed(fld, key) if key in attrs else None
             if signal and signal is not BAD and signal[0] == "field":
                 place = 2 if key in ("IN", "LOAD") else 1
-                short, target = signal[place], connection(reg, fld, key)[place]
+                short, target = signal[place], self.connection(reg, fld, key)[place]
                 if self.width_of(target) is None:
-                    self.report("E-REF-NOFIELD", reg, fld, f"없는 필드 {'.'.join(target)}")
+                    text, name = f"없는 필드 {'.'.join(target)}", target[0]
+                    if place == 1 and len(target) == 1 and name in self.owners:
+                        text = (
+                            f"같은 이름이 둘 이상 {name} · {self.owners[name][0]}.{name}처럼 적기"
+                        )
+                    self.report("E-REF-NOFIELD", reg, fld, text)
                 elif short != target and self.width_of(short) is not None:
                     text = f"필드와 묶음의 이름이 같음 {short[0]} · {'.'.join(target)}처럼 적기"
                     self.report("E-REF-NOFIELD", reg, fld, text)
         if attrs.get("MUX") and fld.name[-1:] != "]" and split_name(fld.name):
             self.report("E-ARR-NOMUX", reg, fld, "배열 번호 없음 · MUX는 배열 필드에만 씀")
         self.override(reg, fld)
+
+    def connection(self, reg: Register, fld: Field, key: str) -> Any:
+        return connection(reg, fld, key, self.owners)
 
     def width_of(self, target: tuple[str, ...]) -> int | None:
         """`레지스터.필드` 또는 MUX가 없는 묶음의 이름이 가리키는 폭. 없으면 None."""
@@ -606,7 +630,7 @@ class _MapCheck(_Reporter):
         return self._widths.get(target)
 
     def override(self, reg: Register, fld: Field) -> None:
-        enable, value = connection(reg, fld, "OVR_EN"), connection(reg, fld, "OVR_VAL")
+        enable, value = self.connection(reg, fld, "OVR_EN"), self.connection(reg, fld, "OVR_VAL")
         if (enable is None) != (value is None):
             self.report("E-OVR-PAIR", reg, fld, "OVR_EN·OVR_VAL은 함께 적음")
         if enable and enable is not BAD and self.signal_width(enable, 1) not in (1, None):
@@ -633,7 +657,7 @@ class _MapCheck(_Reporter):
                 # 조각마다 다르게 연결할 수 있다. 일부만 비우면 빠뜨린 것으로 본다
                 if len({parsed(f, key) is None for _, f in group.members}) > 1:
                     self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
-            elif len({connection(r, f, key) for r, f in group.members}) > 1:
+            elif len({self.connection(r, f, key) for r, f in group.members}) > 1:
                 self.report("E-GROUP-DIFF", *first, f"묶음 값 다름 {key}")
         if len(group.signals - {-1}) > 1:
             self.report("E-GROUP-DIFF", *first, "묶음 값 다름 MUX")
