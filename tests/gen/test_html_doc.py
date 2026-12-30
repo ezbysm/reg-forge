@@ -165,6 +165,25 @@ def test_a_split_field_becomes_one_write_per_register(tmp_path):
                                    ["0x1148", "0x22222222"], ["0x114c", "0x33333333"]]]  # fmt: skip
 
 
+@needs_js
+def test_a_wrong_input_blocks_only_its_own_register(tmp_path):
+    """틀린 입력이 있는 레지스터는 나눠 적은 필드의 표에서도 쓸 값을 내놓지 않는다."""
+    regs = "".join(
+        f"      K{n}:\n        offset: {n * 4:#x}\n        fields:\n"
+        f'          "key[{n * 8 + 7}:{n * 8}]": {{ bits: "7:0", sw: RW }}\n'
+        for n in range(2)
+    )
+    head = "ip: chip\nbase: 0\ninstances:\n  a: { map: m, offset: 0x0 }\n"
+    project = loads(f"{head}maps:\n  m:\n    size: 0x8\n    registers:\n{regs}")
+    result = js(project, """
+      const wrong = { read: null, edits: {}, bad: new Set(["읽은 값"]) };
+      const stateOf = (r) => (r.n === "K1" ? wrong : null);
+      return [writeValue(doc, reg("m", "K1"), wrong).value,
+              wideWrites(doc, doc.insts[0], 0, doc.maps.m.wide[0], 0x1234n, stateOf)
+                .map((w) => w.value)];""", tmp_path)  # fmt: skip
+    assert result == [None, ["0x34", None]]
+
+
 def test_array_elements_are_separate_split_fields():
     lines = [f'"t[{n}][{b}]": {{ bits: "{n * 4 + b}", sw: RW }}' for n in range(2) for b in (0, 1)]
     whole = ['"g[0]": { bits: "18:16", sw: RW }', '"g[1]": { bits: "22:20", sw: RW }']

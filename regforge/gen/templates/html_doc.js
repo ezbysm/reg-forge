@@ -51,6 +51,7 @@ function describeAccess(rule) {
 /**
  * 레지스터에 쓸 값. state.read는 읽은 값(없으면 null), state.edits는 필드 번호 → 넣은 값.
  * 넣지 않은 필드에는 그 필드가 바뀌지 않는 값을 넣고, 그럴 수 없으면 notes로 알린다.
+ * state.bad(틀린 값이 들어 있는 칸)가 있으면 value는 null이다.
  */
 function writeValue(doc, reg, state) {
   const all = ones(doc.width);
@@ -89,6 +90,7 @@ function writeValue(doc, reg, state) {
     ...say(found.once, "리셋 뒤 한 번만 쓸 수 있습니다. 지금 쓰면 이 값으로 고정됩니다."),
     ...say(found.reads, "이 레지스터를 읽으면 값이 바뀝니다."),
   ];
+  if (state.bad && state.bad.size) value = null;
   return { value, notes, parts, reset, writable: reg.f.some((f) => doc.access[f.sw].write) };
 }
 
@@ -102,7 +104,7 @@ function wideWrites(doc, inst, index, wide, value, stateOf) {
   return [...byReg].map(([r, edits]) => {
     const reg = doc.maps[inst.m].regs[r];
     const state = stateOf(reg) || { read: null, edits: {} };
-    const merged = { read: state.read, edits: { ...state.edits, ...edits } };
+    const merged = { ...state, edits: { ...state.edits, ...edits } };
     return { reg, address: addressOf(inst, reg, index), ...writeValue(doc, reg, merged) };
   });
 }
@@ -168,12 +170,12 @@ function start() {
   const ROW = 46; // CSS의 .row 높이와 같다
   const ADDRESS = 8, VALUE = doc.width / 4;
   const rows = buildRows(doc);
-  const states = new Map(); // 링크 → { read, edits }
+  const states = new Map(); // 링크 → { read, edits, bad }
   let picked = -1, shown = rows, current = null;
 
   const linkOf = (row) => `${label(row.inst, row.index)}.${row.reg.n}`;
   const stateOf = (link) => {
-    if (!states.has(link)) states.set(link, { read: null, edits: {} });
+    if (!states.has(link)) states.set(link, { read: null, edits: {}, bad: new Set() });
     return states.get(link);
   };
 
@@ -264,6 +266,13 @@ function start() {
     return button;
   }
 
+  /** 쓸 값. 틀린 입력이 있으면(null) 복사할 수 없게 한다. */
+  function showValue(button, value) {
+    button.disabled = value === null;
+    button.textContent = value === null ? "입력한 값을 확인하세요" : hex(value, VALUE);
+    return button;
+  }
+
   /** 숫자 칸. 맞는 값이나 빈칸일 때만 넘긴다. */
   function numberInput(width, text, name, changed) {
     const input = el("input", { type: "text", value: text, spellcheck: false, autocomplete: "off" });
@@ -304,7 +313,7 @@ function start() {
     const { inst, reg, index } = row;
     const map = doc.maps[inst.m], link = linkOf(row), state = stateOf(link);
     const address = addressOf(inst, reg, index);
-    const bad = new Set(); // 틀린 값이 들어 있는 칸
+    state.bad.clear(); // 칸을 새로 그리면 틀린 값은 남지 않는다
     const value = copyable(""), notes = el("ul", { className: "notes" });
     const cells = [];
     const wides = map.wide.filter((w) => w.p.some(([r]) => map.regs[r] === reg));
@@ -312,8 +321,7 @@ function start() {
 
     function refresh() {
       const result = writeValue(doc, reg, state);
-      value.disabled = bad.size > 0;
-      value.textContent = bad.size ? "입력한 값을 확인하세요" : hex(result.value, VALUE);
+      showValue(value, result.value);
       notes.replaceChildren(...result.notes.map((n) => el("li", {}, n)));
       cells.forEach(({ f, n, read, input }) => {
         const readable = doc.access[f.sw].read;
@@ -329,7 +337,7 @@ function start() {
       : hex(whole.reset, VALUE) + (unknown ? " (미지정 필드는 0으로 표시)" : "");
 
     const readInput = numberInput(doc.width, state.read === null ? "" : hex(state.read, VALUE), "읽은 값", (v) => {
-      bad[v === undefined ? "add" : "delete"](readInput);
+      state.bad[v === undefined ? "add" : "delete"](readInput);
       state.read = v ?? null;
       refresh();
     });
@@ -343,7 +351,7 @@ function start() {
       if (rule.write && !reserved) {
         const typed = state.edits[n];
         input = numberInput(widthOf(f), typed === undefined ? "" : hex(typed), `${f.n}에 쓸 값`, (v) => {
-          bad[v === undefined ? "add" : "delete"](input);
+          state.bad[v === undefined ? "add" : "delete"](input);
           if (v === null || v === undefined) delete state.edits[n];
           else state.edits[n] = v;
           refresh();
@@ -415,7 +423,7 @@ function start() {
         return el("tr", {}, el("td", { className: "num" }, spans.join(", ")),
           el("td", { className: "name" }, el("a", { href: `#${linkOf({ inst, reg: w.reg, index })}` }, w.reg.n)),
           el("td", {}, copyable(hex(w.address, ADDRESS))),
-          writable && el("td", {}, typed === null ? "–" : copyable(hex(w.value, VALUE))));
+          writable && el("td", {}, typed === null ? "–" : showValue(copyable(""), w.value)));
       }));
       notes.replaceChildren(...(typed === null ? [] : writes.flatMap((w) =>
         w.notes.map((n) => el("li", {}, `${w.reg.n} · ${n}`)))));
