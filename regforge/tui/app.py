@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 from textual import events
@@ -30,7 +31,7 @@ from regforge.core.ops import Clip, OpResult, Selection, fail
 from regforge.core.query import QueryError, parse_query
 from regforge.core.search import Pattern, find, search_text
 from regforge.core.session import Session
-from regforge.core.tree import Row
+from regforge.core.tree import Row, label
 from regforge.core.uistate import UiState
 
 from . import commands, theme
@@ -106,6 +107,8 @@ class RegForgeApp(App, inherit_bindings=False):
         names = self.columns.names()
         self.view = self.ui.view if self.ui.view in names else names[0]
         self.layout = Layout()
+        self._named: list[Row] | None = None  # _name_width를 잰 행 목록
+        self._name_width = 0
         self.col = "NAME"
         self.char = 0  # 원하는 글자 위치. 짧은 칸에서는 char_at()으로 줄여 쓴다
         self.mode = "normal"  # "normal" | "line" | "block"
@@ -172,6 +175,7 @@ class RegForgeApp(App, inherit_bindings=False):
             self.grid.size.width,
             len(self.session.rows),
             self.empty_columns(),
+            self.needed_widths(),
             self.col,
             self.layout.offset,
         )
@@ -199,6 +203,20 @@ class RegForgeApp(App, inherit_bindings=False):
             if key not in keep and not any(cells.cell(self.session, r, key).text for r in rows):
                 empty.add(key)
         return empty
+
+    def needed_widths(self) -> dict[str, int]:
+        """자르지 않는 열에 필요한 폭. NAME은 목록 전체, 나머지는 화면에 보이는 행에서 잰다."""
+        rows = self.session.rows
+        if self._named is not rows:  # 행 목록은 바뀔 때마다 새로 만들어진다
+            self._named = rows
+            self._name_width = max(2 * r.depth + 2 + cell_len(label(r)) for r in rows)
+        found = {"NAME": self._name_width}
+        rows = self.grid.visible_rows()
+        for key in self.columns.shown(self.view):
+            if key != "NAME" and self.registry[key].whole:
+                texts = (cells.cell(self.session, r, key).text for r in rows)
+                found[key] = max(map(cell_len, texts), default=0)
+        return found
 
     @property
     def is_blank(self) -> bool:

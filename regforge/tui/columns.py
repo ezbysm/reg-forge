@@ -99,9 +99,19 @@ class Columns:
 
     # ---- 배치 ----
     def layout(
-        self, view: str, total: int, rows: int, empty: set[str], cursor: str, offset: int
+        self,
+        view: str,
+        total: int,
+        rows: int,
+        empty: set[str],
+        needs: dict[str, int],
+        cursor: str,
+        offset: int,
     ) -> Layout:
-        """empty는 지금 화면에서 모두 비어 접을 열. cursor 열이 보이도록 offset을 맞춘다."""
+        """empty는 지금 화면에서 모두 비어 접을 열, needs는 자르지 않는 열에 필요한 폭.
+
+        cursor 열이 보이도록 offset을 맞춘다.
+        """
         hidden = set(self.hidden(view)) | (empty if self.ui.auto_fold else set())
         items: list[str | int] = []  # 열 이름 또는 숨긴 열 수
         for key in self.of(view)[1:]:
@@ -116,13 +126,23 @@ class Columns:
             len(str(rows)) + 1, keys=["NAME", *(i for i in items if isinstance(i, str))]
         )
         name_width = min(32, max(16, int(total * 0.45)))
+        space = total - result.number_width - 1 - RIGHT_MARK  # NAME과 다른 열 하나가 나눠 쓸 폭
+        keys = [i for i in items if isinstance(i, str)]
+        whole = {k: max(self.width(k), needs[k]) for k in keys if k in needs}
+        whole = {k: min(w, max(MIN_STRETCH, space - name_width)) for k, w in whole.items()}
+        # 함께 담을 수 없으면 커서가 있는 열이 먼저다
+        room = whole.get(cursor, MIN_STRETCH) if cursor in keys else 0
+        name_width = max(name_width, min(needs.get("NAME", 0), space - room))
+        rest_width = max(MIN_STRETCH, space - name_width)
+        widths = {k: whole.get(k) or min(self.width(k), rest_width) for k in keys}
         start = result.number_width + name_width + 1
         target = items.index(cursor) if cursor in items else 0
         offset = min(offset, target)
+        limit = total - (RIGHT_MARK if tail else 0)
         while True:
-            slots, shown = self._place(items, offset, start, total - (RIGHT_MARK if tail else 0))
+            slots, shown = self._place(items, widths, offset, start, limit)
             if offset + shown < len(items):
-                slots, shown = self._place(items, offset, start, total - RIGHT_MARK)
+                slots, shown = self._place(items, widths, offset, start, total - RIGHT_MARK)
             if target < offset + shown or offset >= target:
                 break
             offset += 1
@@ -132,13 +152,13 @@ class Columns:
         result.slots = [Slot(result.number_width, name_width, "NAME"), *slots]
         last = result.slots[-1]
         if not rest and last.key in ("DESC", "CHK"):
-            last.width = max(MIN_STRETCH, total - (RIGHT_MARK if tail else 0) - last.x)
+            last.width = max(MIN_STRETCH, limit - last.x)
         return result
 
-    def _place(self, items, offset: int, x: int, limit: int) -> tuple[list[Slot], int]:
+    def _place(self, items, widths, offset: int, x: int, limit: int) -> tuple[list[Slot], int]:
         slots = []
         for n, item in enumerate(items[offset:]):
-            width = FOLD_WIDTH if isinstance(item, int) else self.width(item)
+            width = FOLD_WIDTH if isinstance(item, int) else widths[item]
             if x + width > limit:
                 is_last = offset + n == len(items) - 1
                 if not (is_last and item in ("DESC", "CHK") and x + MIN_STRETCH <= limit):

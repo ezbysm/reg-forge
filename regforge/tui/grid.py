@@ -23,9 +23,11 @@ if TYPE_CHECKING:
 
 
 def fit(text: str, width: int) -> str:
-    """표시 폭에 맞춰 자르거나 채운다. 줄바꿈 등은 한 칸짜리 기호로 바꾼다."""
+    """표시 폭에 맞춰 채우거나, 넘치면 자르고 …를 붙인다. 줄바꿈 등은 한 칸짜리 기호로 바꾼다."""
     if not text.isprintable():
         text = "".join(c if c.isprintable() else "␤" if c == "\n" else "·" for c in text)
+    if width > 0 and cell_len(text) > width:
+        return set_cell_size(text, width - 1) + "…"
     return set_cell_size(text, width)
 
 
@@ -151,7 +153,7 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
         return [Segment(prefix, back), Segment(fit(text, width - cell_len(prefix)), style)]
 
     def _char_cell(self, n, row, key, width, back, style, prefix, text, selected) -> list[Segment]:
-        """커서 글자나 글자 블록만 강조한다. 커서가 칸 밖이면 왼쪽을 …로 줄인다."""
+        """커서 글자나 글자 블록만 강조한다. 커서가 보이게 밀고, 잘린 쪽에 …를 붙인다."""
         app = self.app
         value = app.text_of(row, key)
         suffix = text[len(value) :] if text.startswith(value) else ""
@@ -159,13 +161,19 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
         focus = app.char if selected and n == app.session.cursor else first
         full = (value + suffix).ljust(max(last, focus) + 1)
         room, skip = width - cell_len(prefix), 0
-        while skip < focus and cell_len(full[skip : focus + 1]) + (skip > 0) > room:
+
+        def cut() -> bool:
+            """오른쪽이 잘리는지."""
+            return cell_len(full[skip:]) + (skip > 0) > room > 2
+
+        while skip < focus and cell_len(full[skip : focus + 1]) + (skip > 0) + cut() > room:
             skip += 1
+        end = width - cut()
         parts = [Segment(prefix + ("…" if skip else ""), back)]
         used = cell_len(parts[0].text)
         for i, char in enumerate(full[skip:], skip):
             char = fit(char, max(1, cell_len(char)))
-            if used + cell_len(char) > width:
+            if used + cell_len(char) > end:
                 break
             hit = first <= i <= last
             mark = theme.block if selected else theme.cursor
@@ -173,7 +181,7 @@ class Grid(ScrollView, can_focus=True, inherit_bindings=False):
                 mark = theme.cursor
             parts.append(Segment(char, style + mark if hit else style))
             used += cell_len(char)
-        parts.append(Segment(" " * (width - used), back))
+        parts.append(Segment(" " * (end - used) + "…" * (width - end), back))
         return parts
 
     def _style(self, row: Row, key: str, shown: cells.Cell) -> Style:

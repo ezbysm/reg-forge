@@ -27,10 +27,15 @@ class AttrDef:
     derived: bool = False  # 계산 속성이면 편집 불가
     summary: str | None = None  # 접힌 레지스터 행의 요약 방식
     builtin: bool = True
+    whole: bool = False  # 잘리면 다른 값으로 읽히는 열. 표에서 내용에 맞춰 넓힌다(9.3)
+
+
+_WHOLE = "NAME ADDR OFF TYPE MAP SIZE DIM STRIDE BITS W SW RESET VOL RTZ".split()
 
 
 def _attr(key, label, levels, type_, width, group, **options) -> AttrDef:
-    return AttrDef(key, key, label, levels, type_, width, group, **options)
+    whole = key in _WHOLE
+    return AttrDef(key, key, label, levels, type_, width, group, whole=whole, **options)
 
 
 BUILTIN: list[AttrDef] = [
