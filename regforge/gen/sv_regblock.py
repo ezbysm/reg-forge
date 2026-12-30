@@ -15,12 +15,15 @@ from regforge.core.model import Field, Project, Register, RegMap
 from regforge.core.validate import (
     BAD,
     Group,
+    Place,
     connection,
     groups_of,
     is_whole,
     owners_of,
     parsed,
+    port_place,
     port_problems,
+    port_shape,
     ports_of,
     selectors_of,
     signal_name,
@@ -175,18 +178,19 @@ class _Block:
         self.ports[name] = port
         return name
 
-    def part(self, direction: str, base: str, bits: tuple[int, int], where: str) -> str:
-        """구간을 적은 포트의 한 부분. 이름이 같은 구간들은 포트 하나가 된다."""
+    def part(self, direction: str, base: str, place: Place, where: str) -> str:
+        """대괄호를 적은 포트의 한 부분. 이름이 같은 것들은 포트 하나가 된다."""
         uses = self.shared[direction, base]
         if port_problems(direction, base, uses):
             raise GenError(f"{where} · 포트 {base}의 비트 구간 오류 · regforge check 로 확인")
-        width = max(u.bits[0] for u in uses) + 1
+        dims, width = port_shape(uses)
         affix = self.rtl[f"{direction}_affix"]
         name = f"{affix['prefix']}{base}{affix['suffix']}"
         if name not in self.merged:
-            self.port(direction, base, width - 1)
+            self.port(direction, base, width - 1, dims=dims)
             self.merged.add(name)
-        return name if width == 1 else f"{name}[{bits[0]}:{bits[1]}]"
+        numbers, bits = place
+        return signal_name(name, numbers, None if width == 1 else bits)
 
     def domain(self, fld: Field) -> str:
         """필드의 클럭 신호. CLK가 비어 있으면 버스 클럭."""
@@ -257,7 +261,7 @@ class _Block:
 
     def source(self, reg: Register, fld: Field, key: str, clock: str) -> str:
         """IN이나 LOAD의 값. 버스 클럭 도메인에서 쓸 수 있는 식으로 돌려준다."""
-        kind, modifier, arg, bits = connection(reg, fld, key, self.owners)
+        kind, modifier, arg, place = connection(reg, fld, key, self.owners)
         where, group = self.where(reg, fld), self.group_of(fld)
         whole = group is not None and is_whole(group, key)
         sliced = whole and key == "IN"
@@ -273,11 +277,12 @@ class _Block:
             at = group.span(fld)[1] if sliced else 0
             width = fld.width if key == "IN" else 1
             return literal(arg >> at & (1 << width) - 1, width)
-        if kind == "port" and bits:
+        if kind == "port" and place:
+            numbers, bits = port_place(place, total)
             if clock == self.clock and sliced:  # 구간 안에서 이 필드의 자리
                 msb, lsb = group.span(fld)
                 bits, sliced = (bits[1] + msb, bits[1] + lsb), False
-            signal = self.part("input", arg, bits, where)
+            signal = self.part("input", arg, (numbers, bits), where)
             if clock != self.clock:
                 signal = self.cross(signal, total, self.clock, literal(idle, total), "bus")
         elif kind == "port":
@@ -387,9 +392,10 @@ class _Block:
         out = parsed(fld, "OUT")
         if not out:
             raise GenError(f"{self.where(reg, fld)} · OUT 없음 · regforge check 로 확인")
-        if out[3]:
-            return self.part("output", out[2], out[3], self.where(reg, fld))
         width, dims = (whole.width, whole.dims) if whole else (fld.width, ())
+        if out[3]:
+            place = port_place(out[3], width)
+            return self.part("output", out[2], place, self.where(reg, fld))
         name = out[2] or self.auto_name(reg, fld, whole is not None)
         return self.port("output", name, width // prod(dims) - 1, dims=dims)
 
@@ -401,9 +407,10 @@ class _Block:
     def override(
         self, signal: tuple, width: int, clock: str, where: str, key: str, dims: tuple = ()
     ) -> str:
-        kind, target, bits = signal
-        if kind == "port" and bits:
-            found, name = bits[0] - bits[1] + 1, self.part("input", target, bits, where)
+        kind, target, place = signal
+        if kind == "port" and place:
+            place = port_place(place, width)
+            found, name = place[1][0] - place[1][1] + 1, self.part("input", target, place, where)
         elif kind == "port":  # 폭을 적지 않으면 출력 포트와 같은 모양
             found = width
             name = self.port("input", target, width // prod(dims) - 1, dims=dims)

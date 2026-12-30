@@ -130,13 +130,13 @@ register 크기와 word 크기는 시트에 적지 않는다. 둘은 같은 값�
 | [Boolean](#boolean) | `true`, `false` | 참/거짓 | `false` |
 | [Volatile](#volatile) | `0`, `1`, `true`, `false`, `calculate` | 참/거짓/계산 | 미지정 |
 | [Access](#access) | `RW`, `RO`, `W1C` … | 읽기·쓰기 요소 5개 | 미지정 |
-| [Port 계열](#36-port-계열) 3종 | `port: x`, `port: x[7:4]`, `field: r.f`, `number: 3` … | (종류, 수식어, 인자, 포트의 비트 구간) | 연결 없음 |
+| [Port 계열](#36-port-계열) 3종 | `port: x`, `port: x[7:4]`, `port: x[0][7:0]`, `field: r.f`, `number: 3` … | (종류, 수식어, 인자, 포트의 (배열 번호들, 비트 구간)) | 연결 없음 |
 | [Identifier](#identifier) | `control_register`, `key[127:96]`, `test[3][4]` | 이름, 배열 번호들, 비트 구간 | 미지정 |
 | [String](#string) | 자유 텍스트 | 문자열 | 미지정 |
 | [Type](#38-type) | `addressmap`, `register`, `configuration`, `status`, `constant` | 객체 종류 | 오류 |
 | [Mux Selection](#mux-selection) | `port: a[1:0], port: b[0][2:0]` | (이름, 배열 번호들, 비트 구간)의 목록 | 선택 없음 |
-| [Override Enable](#override-enable) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
-| [Override Value](#override-value) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, 비트 구간) | override 없음 |
+| [Override Enable](#override-enable) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, (배열 번호들, 비트 구간)) | override 없음 |
+| [Override Value](#override-value) | `port: x`, `field: r.f` | (종류, 이름 또는 경로, (배열 번호들, 비트 구간)) | override 없음 |
 
 빈 셀이 "미지정"이면 0이나 빈 문자열로 바꾸지 말고 "값 없음"으로 남긴다. **[해석]**
 
@@ -228,6 +228,7 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 | `port:` | 포트를 만든다. 이름은 자동 | ○ | ○ | ○ |
 | `port: name` | basename이 `name`인 포트를 만든다 | ○ | ○ | ○ |
 | `port: name[7:4]` | 포트 `name`의 비트 7:4에 연결. `Clock Domain`에는 쓸 수 없다 | ○ | ○ | ○ |
+| `port: name[0]` | 1비트 신호면 포트 `name`의 0번 비트, 여러 비트 신호면 [배열 포트](#배열-포트)의 0번 원소에 연결 | ○ | ○ | ○ |
 | `port activelow:` | active low 포트 | | | ○ |
 | `port activelow: name` | 이름을 지정한 active low 포트. 비트 구간도 붙일 수 있다 | | | ○ |
 | `field: reg1.field1` | 다른 field의 값에 연결 | | ○ | ○ |
@@ -270,6 +271,23 @@ field가 차지하는 비트 범위. `MSB:LSB`를 콜론으로 구분하고, 대
 | Port | `Clock Domain`, `Output Port` |
 | Net | `Input Value` |
 | NetWithActive | `Load Enable` |
+
+#### 배열 포트
+
+`Input Value`, `Output Port`, `Override Value`에서 **여러 비트 신호에 번호만 붙이면 배열 번호**다. 이름이 같은 원소들은 RTL에서 배열 포트 하나로 합친다. field 이름에서 [구간을 생략한 배열](#구간을-생략한-배열)과 같은 규칙이다.
+
+| Identifier | Position | Input Value | 같은 뜻 |
+|---|---|---|---|
+| `coef_a` | `[7:0]` | `port: i_store[0]` | `port: i_store[0][7:0]` |
+| `coef_b` | `[15:8]` | `port: i_store[1]` | `port: i_store[1][7:0]` |
+
+위의 두 field는 입력 포트 `i_store[1:0][7:0]` 하나에서 값을 받는다.
+
+- 구간까지 적으면 마지막 대괄호가 비트 구간이고, 그 앞은 모두 배열 번호다. 번호는 `i_store[1][0]`처럼 몇 개든 붙일 수 있다.
+- 1비트 신호에서는 마지막 번호가 비트 위치다. `port: en[3]`은 포트 `en`의 3번 비트이고, `port: en[1][3]`은 1번 원소의 3번 비트다. `Load Enable`과 `Override Enable`은 항상 1비트다.
+- 배열의 모든 원소가 같은 addressmap 안에 적혀 있어야 한다. 번호는 0부터 가장 큰 번호까지다.
+- 모든 원소는 번호의 개수와 폭이 같아야 한다. 원소 하나를 `[0][3:0]`, `[0][7:4]`처럼 나눠 적을 수도 있으며, 비트의 규칙은 원소마다 위와 같다.
+- [나눠 적은 field](#register보다-넓은-field)와 배열의 모든 조각에 같은 번호를 적으면, 이어 붙인 전체가 원소 하나다. 조각이 모두 1비트면 저마다 그 비트에 연결한다. **[해석]**
 
 ### 3.7 문자열 계열
 
@@ -611,17 +629,20 @@ _LOW = {("port", "activelow")}
 _REF = {("field", None), ("field", "activelow")}
 _NUM = {("number", None)}
 
-def connection(allowed, ranged=True):         # (종류, 수식어, 인자, 포트의 비트 구간 또는 None)
+def port_name(s):                            # (이름, (배열 번호들, 비트 구간) 또는 None)
+    name, numbers, bits = object_identifier(s)
+    return name, bits and (numbers, bits)
+
+def connection(allowed, ranged=True):         # (종류, 수식어, 인자, 포트의 자리 또는 None)
     def parse(s):
         m = re.fullmatch(r"([a-z]+)(?:\s+([a-z]+))?\s*:\s*(.*)", s, re.I)
         key = (m[1].lower(), m[2].lower() if m[2] else None) if m else None
         if key not in allowed:
             raise ValueError(f"허용되지 않는 연결: {s!r}")
         kind, modifier = key
-        arg, bits = m[3].strip(), None
-        p = re.fullmatch(r"([^\[\]\s]+)(\[[^\[\]]*\])?", arg)
-        if kind == "port" and ranged and p:
-            arg, bits = identifier(p[1]), p[2] and position(p[2])
+        arg, place = m[3].strip(), None
+        if kind == "port" and ranged and arg:
+            arg, place = port_name(arg)
         elif kind == "port":
             arg = identifier(arg) if arg else None
         elif kind == "number":
@@ -630,7 +651,7 @@ def connection(allowed, ranged=True):         # (종류, 수식어, 인자, 포�
             arg = tuple(identifier(p) for p in arg.split("."))
             if len(arg) > 2:
                 raise ValueError(f"reg.field 꼴이 아님: {s!r}")
-        return kind, modifier, arg, bits
+        return kind, modifier, arg, place
     return parse
 
 port = connection(_PORT)
@@ -650,16 +671,16 @@ def mux_selection(s):                         # ((이름, 배열 번호들, (msb
         signals.append((identifier(m[1]), numbers, position(m[3])))
     return tuple(signals)
 
-def override_value(s):                        # (종류, 이름 또는 경로, 비트 구간 또는 None)
-    m = re.fullmatch(r"port\s*:\s*([^\[\]\s]+)(\[[^\[\]]*\])?", s, re.I)
+def override_value(s):                        # (종류, 이름 또는 경로, 포트의 자리 또는 None)
+    m = re.fullmatch(r"port\s*:\s*(\S.*)", s, re.I)
     if m:
-        return "port", identifier(m[1]), m[2] and position(m[2])
+        return "port", *port_name(m[1])
     kind, _, path, _ = connection({("field", None)})(s)
     return kind, path, None
 
 def override_enable(s):
     signal = override_value(s)
-    if signal[2] and signal[2][0] != signal[2][1]:
+    if signal[2] and signal[2][1][0] != signal[2][1][1]:
         raise ValueError(f"1비트가 아님: {s!r}")
     return signal
 

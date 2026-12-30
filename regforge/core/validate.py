@@ -166,6 +166,7 @@ def parsed(obj: Field | Register, key: str) -> Any:
 
 # ==== 묶음(4.6) ===========================================================
 Number = tuple[int, ...]
+Place = tuple[Number, tuple[int, int]]  # 포트의 (배열 번호들, 비트 구간)
 Member = tuple[Register, Field]
 Bit = tuple[int, Register, Field, int]  # (출력의 비트, 레지스터, 필드, 필드 안의 비트)
 
@@ -323,16 +324,38 @@ def connection(reg: Register, fld: Field, key: str, owners: dict[str, list[str]]
 
 @dataclass
 class PortUse:
-    """구간을 적은 포트의 한 부분을 쓰는 곳."""
+    """대괄호를 적은 포트의 한 부분을 쓰는 곳."""
 
     member: Member
     key: str  # "IN" | "LOAD" | "OUT" | "OVR_EN" | "OVR_VAL"
-    bits: tuple[int, int] | None
+    place: Place | None
     needed: int  # 연결하는 신호의 폭. 0이면 모른다
+
+    @property
+    def width(self) -> int:
+        return self.place[1][0] - self.place[1][1] + 1
+
+    @property
+    def is_unsure(self) -> bool:
+        """번호가 배열 번호인지 비트 번호인지 모른다."""
+        return not self.needed and self.width == 1
+
+
+def port_place(place: Place, width: int) -> Place:
+    """폭이 width인 신호를 연결하는 자리. 여러 비트에 번호만 적으면 마지막도 배열 번호다."""
+    numbers, (msb, lsb) = place
+    return ((*numbers, msb), (width - 1, 0)) if msb == lsb and width > 1 else place
+
+
+def port_shape(uses: list[PortUse]) -> tuple[Number, int]:
+    """합친 포트의 (배열 차원들, 원소의 폭)."""
+    places = [u.place for u in uses]
+    dims = tuple(max(column) + 1 for column in zip(*(n for n, _ in places), strict=True))
+    return dims, max(msb for _, (msb, _) in places) + 1
 
 
 def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], list[PortUse]]:
-    """(방향, 이름) → 쓰는 곳들. 비트 구간을 적은 곳이 하나라도 있는 포트만 돌려준다."""
+    """(방향, 이름) → 쓰는 곳들. 대괄호를 적은 곳이 하나라도 있는 포트만 돌려준다."""
     found: dict[tuple[str, str], list[PortUse]] = {}
     whole: dict[tuple[str, str], bool] = {}  # 묶음이 함께 쓰는 포트는 한 번만 센다
     for reg in sorted(regmap.registers, key=attrgetter("offset")):
@@ -343,7 +366,7 @@ def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], 
                 signal = parsed(fld, key)
                 if not signal or signal is BAD or signal[0] != "port":
                     continue
-                name, bits = signal[2:] if len(signal) == 4 else signal[1:]
+                name, place = signal[-2:]
                 if name is None:
                     continue
                 if group and (group.name, key) not in whole:
@@ -356,9 +379,9 @@ def ports_of(regmap: RegMap, groups: dict[str, Group]) -> dict[tuple[str, str], 
                     continue
                 width = shared.width if shared else 0 if "BITS" in fld.bad else fld.width
                 needed = 1 if key in ("LOAD", "OVR_EN") else width
-                use = PortUse((reg, fld), key, bits, needed)
+                use = PortUse((reg, fld), key, place and port_place(place, needed), needed)
                 found.setdefault(("output" if key == "OUT" else "input", name), []).append(use)
-    return {k: uses for k, uses in found.items() if any(u.bits for u in uses)}
+    return {k: uses for k, uses in found.items() if any(u.place for u in uses)}
 
 
 PORT_KEYS = ("IN", "LOAD", "OUT", "OVR_EN", "OVR_VAL")
@@ -366,36 +389,63 @@ WHOLE_KEYS = ("OUT", "OVR_EN", "OVR_VAL")  # MUX가 있어도 묶음이 함께 �
 
 
 def port_problems(direction: str, name: str, uses: list[PortUse]) -> list[tuple[str, PortUse, str]]:
-    """구간들을 포트 하나로 합칠 수 없는 이유 (규칙, 쓰는 곳, 메시지)."""
+    """이름이 같은 곳들을 포트 하나로 합칠 수 없는 이유 (규칙, 쓰는 곳, 메시지)."""
     found = []
-    ranged = next(u for u in uses if u.bits)
+    marked = next(u for u in uses if u.place)
     for use in uses:
-        if use.bits is None:
-            text = f"구간 없이 적은 곳이 있음 {name} · {_slice(name, *ranged.bits)}처럼 적기"
+        if use.place is None:
+            text = f"구간 없이 적은 곳이 있음 {name} · {_place_name(name, marked.place)}처럼 적기"
             found.append(("E-PORT-BITS", use, text))
-        elif use.needed and use.bits[0] - use.bits[1] + 1 != use.needed:
-            text = f"포트 구간과 폭 다름 {_slice(name, *use.bits)} · {use.needed}비트여야 함"
+        elif use.needed and use.width != use.needed:
+            text = f"포트 구간과 폭 다름 {_place_name(name, use.place)} · {use.needed}비트여야 함"
             rule = "E-OVR-WIDTH" if use.key in ("OVR_EN", "OVR_VAL") else "E-PORT-WIDTH"
             found.append((rule, use, text))
-    if found:
+    uses = [u for u in uses if not u.is_unsure]
+    if found or not uses:
         return found
+
+    def differs(use: PortUse) -> list[tuple[str, PortUse, str]]:
+        text = f"{_place_name(name, use.place)} · 앞은 {_place_name(name, uses[0].place)}"
+        return [("E-PORT-BITS", use, f"포트 모양 다름 {text}")]
+
+    elements: dict[Number, list[PortUse]] = {}
+    for use in uses:
+        if len(use.place[0]) != len(uses[0].place[0]):
+            return differs(use)
+        elements.setdefault(use.place[0], []).append(use)
+    for numbers, members in elements.items():
+        if problem := _bit_problem(direction, signal_name(name, numbers), members):
+            return [problem]
+    (dims, _), (_, width) = port_shape(uses), port_shape(elements[uses[0].place[0]])
+    for members in elements.values():
+        if port_shape(members)[1] != width:
+            return differs(members[0])
+    if lost := prod(dims) - len(elements):
+        at = _first_gap({_join(n, dims) for n in elements}, prod(dims))
+        text = signal_name(name, _split(at, dims)) + (f" 외 {lost - 1}" if lost > 1 else "")
+        return [("E-PORT-BITS", uses[0], f"포트 번호 빠짐 {text}")]
+    return []
+
+
+def _bit_problem(direction: str, name: str, uses: list[PortUse]) -> tuple[str, PortUse, str] | None:
+    """포트나 그 원소 하나에서 빠지거나 겹친 비트."""
     expected = 0
-    for use in sorted(uses, key=lambda u: (u.bits[1], u.bits[0])):
-        msb, lsb = use.bits
+    for use in sorted(uses, key=lambda u: (u.place[1][1], u.place[1][0])):
+        msb, lsb = use.place[1]
         if lsb > expected:
-            missing = _slice(name, lsb - 1, expected)
-            return [("E-PORT-BITS", uses[0], f"포트 비트 빠짐 {missing}")]
+            return "E-PORT-BITS", uses[0], f"포트 비트 빠짐 {_slice(name, lsb - 1, expected)}"
         if lsb < expected and direction == "output":
             both = _slice(name, min(msb, expected - 1), lsb)
-            return [("E-PORT-BITS", use, f"포트 비트 겹침 {both}")]
+            return "E-PORT-BITS", use, f"포트 비트 겹침 {both}"
         expected = max(expected, msb + 1)
-    return []
+    return None
 
 
 def is_whole(group: Group, key: str) -> bool:
     """key 열이 묶음 전체의 연결 하나인지. 아니면 필드마다 따로 연결한다.
 
-    MUX가 없으면 모두 같은 값을 적고, 구간이 있으면 전체 폭일 때 하나로 본다.
+    MUX가 없으면 모두 같은 값을 적고, 구간이 있으면 전체 폭일 때 하나로 본다. 번호만 있으면
+    여러 비트일 때 하나로 본다.
     """
     if group.is_muxed:
         return key in WHOLE_KEYS
@@ -403,8 +453,12 @@ def is_whole(group: Group, key: str) -> bool:
     if len(signals) > 1:
         return False
     signal = next(iter(signals))
-    bits = signal[-1] if signal and signal is not BAD and signal[0] == "port" else None
-    return key in ("LOAD", "OVR_EN") or not bits or bits[0] - bits[1] + 1 == group.width
+    place = signal[-1] if signal and signal is not BAD and signal[0] == "port" else None
+    if key in ("LOAD", "OVR_EN") or not place:
+        return True
+    width = place[1][0] - place[1][1] + 1
+    # 여러 비트에 번호만 적은 것은 전체가 원소 하나다. 1비트 필드들은 저마다 그 비트에 연결한다
+    return width == group.width or (width == 1 and any(f.width > 1 for _, f in group.members))
 
 
 def signal_name(name: str, numbers: Number, bits: tuple[int, int] | None = None) -> str:
@@ -473,6 +527,11 @@ def _split(at: int, sizes: Number) -> Number:
         at, number = divmod(at, size)
         numbers.append(number)
     return tuple(reversed(numbers))
+
+
+def _place_name(name: str, place: Place) -> str:
+    numbers, bits = place
+    return _slice(signal_name(name, numbers), *bits)
 
 
 def _slice(name: str, msb: int, lsb: int) -> str:
@@ -642,10 +701,13 @@ class _MapCheck(_Reporter):
                 self.report("E-OVR-WIDTH", reg, fld, f"OVR_VAL 폭 다름 · {needed}비트 필요")
 
     def signal_width(self, signal: tuple, default: int) -> int | None:
-        kind, target, bits = signal
+        kind, target, place = signal
         if kind == "field":
             return self.width_of(target) or None  # 비트를 모르는 필드는 폭이 0이다
-        return bits[0] - bits[1] + 1 if bits else default
+        if not place:
+            return default
+        msb, lsb = port_place(place, default)[1]
+        return msb - lsb + 1
 
     # ---- 묶음 ----
     def group(self, group: Group) -> None:
@@ -686,7 +748,9 @@ class _MapCheck(_Reporter):
         if not shared:
             return
         fields = [f for r in self.map.registers for f in r.fields if f.attrs]
-        incomplete = any(parsed(f, key) is BAD for f in fields for key in PORT_KEYS)
+        incomplete = any(
+            "BITS" in f.bad or any(parsed(f, key) is BAD for key in PORT_KEYS) for f in fields
+        )
         for (direction, name), uses in shared.items():
             for rule, use, message in port_problems(direction, name, uses):
                 if rule == "E-OVR-WIDTH" or (incomplete and "빠짐" in message):

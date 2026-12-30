@@ -386,6 +386,70 @@ def test_arrays_can_take_a_part_of_a_port(tmp_path):
     check("loaded", q_o, 7'b110_001_0); read(0, 32'h31);""")  # fmt: skip
 
 
+@needs_simulator
+@pytest.mark.parametrize("clock", ["", ', CLK: "port: clk_core"'])
+def test_port_numbers_make_one_array_port(tmp_path, clock):
+    """i_store[0], i_store[1], i_store[2]는 i_store[2:0][7:0] 하나다."""
+    project = fields_ip(*(
+        f'{name}: {{ bits: "{n * 8 + 7}:{n * 8}", sw: RW, reset: {n + 1:#x}, attrs: {{ '
+        f'IN: "port: i_store[{n}]{tail}", LOAD: "port: go[{n}]", OUT: "port: q[{2 - n}]", '
+        f'OVR_EN: "port: oe", OVR_VAL: "port: ov[{n}]"{clock} }} }}'
+        for n, (name, tail) in enumerate((("LOW", ""), ("MID", "[7:0]"), ("TOP", "")))
+    ))  # fmt: skip
+    wait = "repeat (5) @(negedge pclk); repeat (4) @(posedge clk_core_i); #1;" if clock else "#1;"
+    simulate(
+        tmp_path,
+        project,
+        f"""\
+    {wait} check("reset", q_o, 24'h010203);
+    i_store_i[0] = 8'h11; i_store_i[1] = 8'h22; i_store_i[2] = 8'h33;
+    go_i = 3'b101; repeat (5) @(negedge pclk); {wait} go_i = 0; repeat (5) @(negedge pclk);
+    read(0, 32'h330211); check("loaded", q_o, 24'h110233);
+    check("element", q_o[2], 8'h11);
+    ov_i = 24'hc0b0a0; oe_i = 1; {wait} check("override", q_o, 24'ha0b0c0);""",
+    )
+    found = shapes(sv_regblock(project, "m"))
+    assert found["i_store_i"] == ("input", "[2:0][7:0]")
+    assert found["q_o"] == ("output", "[2:0][7:0]") and found["ov_i"] == ("input", "[2:0][7:0]")
+
+
+@needs_simulator
+def test_port_arrays_may_have_more_numbers_and_split_elements(tmp_path):
+    project = fields_ip(
+        *(
+            f'F{n}: {{ bits: "{n * 3 + 2}:{n * 3}", sw: RW, reset: {n + 1}, '
+            f'attrs: {{ OUT: "port: q[{n // 2}][{n % 2}]" }} }}'
+            for n in range(4)
+        ),
+        'A: { bits: "19:16", sw: RO, attrs: { IN: "port: d[1][7:4]" } }',
+        'B: { bits: "23:20", sw: RO, attrs: { IN: "port: d[1][3:0]" } }',
+        'C: { bits: "31:24", sw: RO, attrs: { IN: "port: d[0]" } }',
+        'D: { bits: "14", sw: RO, attrs: { IN: "port: s[1][0]" } }',
+        'E: { bits: "15", sw: RO, attrs: { IN: "port: s[0][0]" } }',
+    )
+    simulate(tmp_path, project, """\
+    check("numbers", q_o, 12'b100_011_010_001); check("one", q_o[1][0], 3);
+    d_i[0] = 8'hab; d_i[1] = 8'hcd; s_i[1] = 1; s_i[0] = 0; @(negedge pclk); #1;
+    read(0, 32'habdc_48d1);""")  # fmt: skip
+    found = shapes(sv_regblock(project, "m"))
+    assert found["q_o"] == ("output", "[1:0][1:0][2:0]") and found["d_i"] == ("input", "[1:0][7:0]")
+
+
+@needs_simulator
+def test_whole_groups_can_be_elements_of_a_port(tmp_path):
+    def group(name, at, element):
+        attrs = f'IN: "port: d[{element}]", LOAD: "port: go", OUT: "port: q[{element}]"'
+        return [f'"{name}[{n}]": {{ bits: "{at + n * 3 + 2}:{at + n * 3}", sw: RW, '
+                f"attrs: {{ {attrs} }} }}" for n in range(2)]  # fmt: skip
+
+    project = fields_ip(*group("a", 0, 1), *group("b", 6, 0))
+    simulate(tmp_path, project, """\
+    write(0, 32'b110_101_010_001); check("written", q_o, 12'b010_001_110_101);
+    d_i[1] = 6'b111_000; d_i[0] = 6'b001_100; go_i = 1; @(negedge pclk); go_i = 0;
+    read(0, 32'b001_100_111_000);""")  # fmt: skip
+    assert shapes(sv_regblock(project, "m"))["d_i"] == ("input", "[1:0][5:0]")
+
+
 def pieces(low, high):
     """test[31:0]은 레지스터 A에, test[47:32]는 B에 있다."""
     return loads(

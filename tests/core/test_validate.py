@@ -653,6 +653,82 @@ def test_mistakes_in_port_ranges(key, members, expected):
     assert found == [expected]
 
 
+@pytest.mark.parametrize(
+    ("key", "members"),
+    [
+        ("IN", [("7:0", "x[0]"), ("15:8", "x[1]")]),
+        ("IN", [("7:0", "x[1]"), ("15:8", "x[0]"), ("23:16", "x[1]")]),  # 입력은 함께 받아도 된다
+        ("IN", [("7:0", "x[0]"), ("15:8", "x[1][7:0]")]),  # 구간까지 적은 것과 같다
+        ("IN", [("7:0", "x[0]")]),
+        ("OUT", [("3:0", "x[0][0]"), ("7:4", "x[0][1]"), ("11:8", "x[1][0]"),
+                 ("15:12", "x[1][1]")]),
+        ("OUT", [("7:0", "x[1]"), ("11:8", "x[0][3:0]"), ("15:12", "x[0][7:4]")]),
+        ("OUT", [("0", "x[0][0]"), ("1", "x[0][1]"), ("2", "x[1][0]"), ("3", "x[1][1]")]),
+        ("OVR_VAL", [("7:0", "x[0]"), ("15:8", "x[1]")]),
+        ("IN", [("0", "x[0]"), ("1", "x[1]")]),  # 1비트면 전과 같이 비트 번호다
+    ],
+)  # fmt: skip
+def test_numbers_on_a_port_are_elements_of_one_array(key, members):
+    assert ids(pins(key, *members)) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "members", "expected"),
+    [
+        ("IN", [("7:0", "x[0]"), ("15:8", "x[2]")],
+         ("E-PORT-BITS", "F0", "포트 번호 빠짐 x[1]")),
+        ("IN", [("7:0", "x[3]")], ("E-PORT-BITS", "F0", "포트 번호 빠짐 x[0] 외 2")),
+        ("IN", [("7:0", "x[99999999]")],
+         ("E-PORT-BITS", "F0", "포트 번호 빠짐 x[0] 외 99999998")),
+        ("IN", [("7:0", "x[0]"), ("11:8", "x[1]")],
+         ("E-PORT-BITS", "F1", "포트 모양 다름 x[1][3:0] · 앞은 x[0][7:0]")),
+        ("IN", [("7:0", "x[0]"), ("15:8", "x[15:8]")],
+         ("E-PORT-BITS", "F1", "포트 모양 다름 x[15:8] · 앞은 x[0][7:0]")),
+        ("IN", [("7:0", "x[0]"), ("8", "x[1]")],
+         ("E-PORT-BITS", "F1", "포트 모양 다름 x[1] · 앞은 x[0][7:0]")),
+        ("IN", [("7:0", "x[0]"), ("15:8", "x")],
+         ("E-PORT-BITS", "F1", "구간 없이 적은 곳이 있음 x · x[0][7:0]처럼 적기")),
+        ("OUT", [("7:0", "x[0]"), ("15:8", "x[0]")],
+         ("E-PORT-BITS", "F1", "포트 비트 겹침 x[0][7:0]")),
+        ("OUT", [("7:0", "x[0]"), ("11:8", "x[1][7:4]")],
+         ("E-PORT-BITS", "F1", "포트 비트 빠짐 x[1][3:0]")),
+        ("IN", [("7:0", "x[0][3:0]")],
+         ("E-PORT-WIDTH", "F0", "포트 구간과 폭 다름 x[0][3:0] · 8비트여야 함")),
+    ],
+)  # fmt: skip
+def test_mistakes_in_port_arrays(key, members, expected):
+    found = [(i.id, i.path.partition(".")[2], i.message) for i in validate(pins(key, *members)).all]
+    assert found == [expected]
+
+
+def test_a_field_with_unreadable_bits_does_not_blame_the_port():
+    lines = ['A: { bits: "7:0", sw: RO, attrs: { IN: "port: x[0]" } }',
+             'B: { bits: oops, sw: RO, attrs: { IN: "port: x[1]" } }',
+             'C: { bits: "31:24", sw: RO, attrs: { IN: "port: x[2]" } }']  # fmt: skip
+    assert not {"E-PORT-BITS", "E-PORT-WIDTH"} & set(ids(fields_ip(*lines)))
+
+
+def test_a_split_field_can_be_one_element_of_a_port():
+    """모든 조각에 같은 번호를 적으면 전체가 원소 하나다."""
+
+    def ip(low, high):
+        lines = (
+            [rw("test[31:0]", "31:0", f'{{ {LOADED}IN: "port: {low}" }}')],
+            [rw("test[47:32]", "15:0", f'{{ {LOADED}IN: "port: {high}" }}')],
+        )
+        return two_registers(*lines)
+
+    assert ids(ip("x[0]", "x[0]")) == []
+    assert [i.message for i in validate(ip("x[0]", "x[1]")).all] == [
+        "포트 모양 다름 x[1][15:0] · 앞은 x[0][31:0]"
+    ]
+
+
+def test_one_bit_pieces_may_still_take_the_same_bit():
+    line = '"t[%d]": { bits: "%d", sw: RO, attrs: { IN: "port: x[0]" } }'
+    assert ids(fields_ip(line % (0, 0), line % (1, 1))) == []
+
+
 def test_inputs_of_different_columns_can_share_a_port():
     line = 'A: { bits: "3:0", sw: RW, attrs: { IN: "port: x[3:0]", LOAD: "port: x[4]" } }'
     assert ids(fields_ip(line)) == []

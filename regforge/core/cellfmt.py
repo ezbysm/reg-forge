@@ -143,8 +143,17 @@ _REF = {("field", None), ("field", "activelow")}
 _NUM = {("number", None)}
 
 
+def _port_name(s: str) -> tuple[str, tuple[tuple[int, ...], Bits] | None]:
+    """`x[0][7:0]` → ("x", ((0,), (7, 0))). 대괄호가 없으면 자리는 None."""
+    name, numbers, bits = object_identifier(s)
+    return name, bits and (numbers, bits)
+
+
 def _connection(allowed: set, ranged: bool = True) -> Callable[[str], tuple]:
-    """(종류, 수식어, 인자, 포트의 비트 구간 또는 None)을 돌려주는 파서를 만든다."""
+    """(종류, 수식어, 인자, 포트의 자리 또는 None)을 돌려주는 파서를 만든다.
+
+    포트의 자리는 `(배열 번호들, 비트 구간)`이다. 마지막 대괄호를 비트 구간으로 읽는다.
+    """
 
     def parse(s: str) -> tuple:
         m = re.fullmatch(r"([a-z]+)(?:\s+([a-z]+))?\s*:\s*(.*)", s, re.I)
@@ -153,9 +162,9 @@ def _connection(allowed: set, ranged: bool = True) -> Callable[[str], tuple]:
             raise ValueError(f"허용되지 않는 연결: {s!r}")
         kind, modifier = key
         arg: Any = m[3].strip()
-        bits = None
-        if kind == "port" and ranged and (p := re.fullmatch(r"([^\[\]\s]+)(\[[^\[\]]*\])?", arg)):
-            arg, bits = identifier(p[1]), p[2] and position(p[2])
+        place = None
+        if kind == "port" and ranged and arg:
+            arg, place = _port_name(arg)
         elif kind == "port":
             arg = identifier(arg) if arg else None
         elif kind == "number":
@@ -164,7 +173,7 @@ def _connection(allowed: set, ranged: bool = True) -> Callable[[str], tuple]:
             arg = tuple(identifier(part) for part in arg.split("."))
             if len(arg) > 2:
                 raise ValueError(f"reg.field 꼴이 아님: {s!r}")
-        return kind, modifier, arg, bits
+        return kind, modifier, arg, place
 
     return parse
 
@@ -193,16 +202,16 @@ def mux_selection(s: str) -> tuple[tuple[str, tuple[int, ...], Bits], ...]:
 
 
 def override_value(s: str) -> tuple:
-    """(종류, 이름 또는 경로, 비트 구간 또는 None)."""
-    if m := re.fullmatch(r"port\s*:\s*([^\[\]\s]+)(\[[^\[\]]*\])?", s, re.I):
-        return "port", identifier(m[1]), m[2] and position(m[2])
+    """(종류, 이름 또는 경로, 포트의 자리 또는 None)."""
+    if m := re.fullmatch(r"port\s*:\s*(\S.*)", s, re.I):
+        return "port", *_port_name(m[1])
     kind, _, path, _ = _field_ref(s)
     return kind, path, None
 
 
 def override_enable(s: str) -> tuple:
     signal = override_value(s)
-    if signal[2] and signal[2][0] != signal[2][1]:
+    if signal[2] and signal[2][1][0] != signal[2][1][1]:
         raise ValueError(f"1비트가 아님: {s!r}")
     return signal
 
