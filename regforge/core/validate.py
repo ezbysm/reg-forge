@@ -9,9 +9,9 @@ from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
-from math import prod
+from math import gcd, prod
 from operator import attrgetter
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import cellfmt
 from .cellfmt import ACCESS, FIELD_TYPES
@@ -748,6 +748,34 @@ def _first_gap(present: Collection[int], size: int) -> int:
 
 
 # ==== 인스턴스 배치 =======================================================
+class _Placed(NamedTuple):
+    """인스턴스가 차지한 주소. 배열은 stride마다 size만큼이고, 그 사이는 비어 있다."""
+
+    start: int
+    size: int
+    dim: int
+    stride: int
+
+    @property
+    def end(self) -> int:
+        return self.start + (self.dim - 1) * self.stride + self.size
+
+
+def _meet(a: _Placed, b: _Placed) -> bool:
+    """두 인스턴스의 요소 중 겹치는 것이 있다. dim이 커도 요소를 다 펼치지 않는다."""
+    if a.dim > b.dim:
+        a, b = b, a
+    # a의 요소 중 b의 처음과 끝 사이에 걸치는 것만 본다. b의 요소에 대한 위치는 되풀이된다
+    first = max(0, (b.start - a.start - a.size) // a.stride + 1)
+    last = min(a.dim - 1, (b.end - 1 - a.start) // a.stride)
+    count = min(last - first + 1, b.stride // gcd(a.stride, b.stride))
+    for n in range(first, first + count):
+        into = (a.start + n * a.stride - b.start) % b.stride  # b의 요소 시작에서 떨어진 거리
+        if into < b.size or into + a.size > b.stride:
+            return True
+    return False
+
+
 def _check_placement(project: Project) -> list[Issue]:
     top, maps = project.top, project.maps
     out = _Reporter(project)
@@ -783,17 +811,18 @@ def _check_placement(project: Project) -> list[Issue]:
             out.add("E-ARR-STRIDE", inst, path, "STRIDE < 맵 크기")
         if size and inst.offset % size:
             out.add("W-ALIGN-SIZE", inst, path, "크기 정렬 아님")
-        placed.append((inst.offset, end, inst, path))
+        if size > 0:
+            placed.append((_Placed(inst.offset, size, inst.dim, stride), inst, path))
     overlaps: dict[int, str] = {}
-    reach = None  # 지금까지 가장 멀리까지 차지한 인스턴스
-    for item in placed:
-        start, end, inst, _ = item
-        if reach and start < reach[1]:
-            overlaps.setdefault(id(inst), reach[2].name)
-            overlaps.setdefault(id(reach[2]), inst.name)
-        if reach is None or end > reach[1]:
-            reach = item
-    for _, _, inst, path in placed:
+    nearby: list[tuple[_Placed, Instance]] = []  # 마지막 요소가 아직 끝나지 않은 인스턴스
+    for place, inst, _ in placed:
+        nearby = [(p, i) for p, i in nearby if p.end > place.start]
+        for other, neighbor in nearby:
+            if _meet(place, other):
+                overlaps.setdefault(id(inst), neighbor.name)
+                overlaps.setdefault(id(neighbor), inst.name)
+        nearby.append((place, inst))
+    for _, inst, path in placed:
         if id(inst) in overlaps:
             out.add("E-INST-OVERLAP", inst, path, f"주소 겹침 {overlaps[id(inst)]}")
     used = {inst.map for inst in top.instances}

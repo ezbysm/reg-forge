@@ -1,3 +1,4 @@
+import random
 from itertools import product
 from time import perf_counter
 
@@ -670,3 +671,69 @@ def test_pieces_with_a_mux_still_share_their_output():
     attrs = '{ MUX: "port: s[0:0]", OUT: "port: %s" }'
     lines = [rw(f"t[{n}]", f"{n * 3 + 2}:{n * 3}", attrs % p) for n, p in enumerate("ab")]
     assert ids(fields_ip(*lines)) == ["E-GROUP-DIFF"]
+
+
+# ---- 인스턴스의 주소 겹침 ------------------------------------------------
+def placed(*instances):
+    """크기 0x100인 맵을 (offset, dim, stride)마다 a, b, c … 로 놓은 것에서 겹친다고 나온 것."""
+    lines = "".join(
+        f"  {name}: {{ map: m, offset: {offset:#x}, dim: {dim}, stride: {stride:#x} }}\n"
+        for name, (offset, dim, stride) in zip("abcdef", instances, strict=False)
+    )
+    project = loads(
+        f"ip: chip\nbase: 0\ninstances:\n{lines}maps:\n  m: {{ size: 0x100, registers: {{}} }}\n"
+    )
+    return {
+        i.path.partition("/")[2]: i.message
+        for i in validate(project).all
+        if i.id == "E-INST-OVERLAP"
+    }
+
+
+@pytest.mark.parametrize(
+    "instances",
+    [
+        [(0, 2, 0x1000), (0x100, 2, 0x1000)],  # 번갈아 놓임
+        [(0, 2, 0x1000), (0x100, 2, 0x1000), (0x200, 2, 0x1000)],
+        [(0, 2, 0x1000), (0x800, 1, 0)],  # 요소 사이의 빈 곳
+        [(0, 2, 0x1000), (0x400, 2, 0)],
+        [(0, 2, 0x1000), (0xF00, 1, 0), (0x1100, 1, 0)],  # 요소에 딱 붙음
+        [(0, 3, 0x300), (0x100, 4, 0x300)],
+        [(0, 0x10_0000, 0x200), (0x100, 0x10_0000, 0x200)],
+    ],
+)
+def test_the_gaps_of_an_instance_array_are_free(instances):
+    assert placed(*instances) == {}
+
+
+@pytest.mark.parametrize(
+    ("instances", "names"),
+    [
+        ([(0, 2, 0x1000), (0x800, 2, 0x800)], {"a": "b", "b": "a"}),
+        ([(0, 2, 0x1000), (0xF01, 1, 0)], {"a": "b", "b": "a"}),
+        ([(0, 2, 0x1000), (0x10FF, 1, 0)], {"a": "b", "b": "a"}),
+        ([(0, 2, 0x1000), (0x100, 1, 0), (0x1000, 1, 0)], {"a": "c", "c": "a"}),
+        ([(0, 4, 0x300), (0x100, 2, 0x500)], {"a": "b", "b": "a"}),  # a[2]와 b[1]만
+    ],
+)
+def test_overlapping_elements_name_each_other(instances, names):
+    assert placed(*instances) == {name: f"주소 겹침 {other}" for name, other in names.items()}
+
+
+def test_overlap_matches_every_element_compared_one_by_one():
+    rng = random.Random(1)
+    for _ in range(500):
+        instances = [
+            (rng.randrange(0x40) * 0x40, dim, rng.choice([0, 0x100, 0x180, 0x240, 0x800]))
+            for dim in (rng.randint(1, 5) for _ in range(3))
+        ]
+        ranges = {
+            name: [offset + n * (stride or 0x100) for n in range(dim)]
+            for name, (offset, dim, stride) in zip("abc", instances, strict=True)
+        }
+        expected = {
+            x
+            for x, y in product("abc", repeat=2)
+            if x != y and any(abs(p - q) < 0x100 for p in ranges[x] for q in ranges[y])
+        }
+        assert set(placed(*instances)) == expected, instances
