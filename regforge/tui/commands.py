@@ -149,11 +149,19 @@ def _table_words(rest: str, usage: str, suffixes: tuple[str, ...] = (".csv",)) -
 
 
 def _export(app: RegForgeApp, rest: str, force: bool = False) -> None:
-    usage = ":export 파일.csv"
-    words = _table_words(rest, usage, (".csv", ".html"))
-    if len(words) != 1:
-        raise CommandError(f"공백이 든 경로는 따옴표로 묶기 · 형식: {usage}")
-    app.export_file(words[0], force)
+    usage = ":export 파일.csv [cols=NAME,BITS] [flat]"
+    file, *options = _table_words(rest, usage, (".csv", ".html"))
+    columns, flat = None, False
+    for word in options:
+        if word.startswith("cols=") and columns is None:
+            columns = word.removeprefix("cols=").split(",")
+        elif word == "flat":
+            flat = True
+        else:
+            raise CommandError(f"모르는 옵션 {word} · 형식: {usage}")
+    if options and not file.lower().endswith(".csv"):
+        raise CommandError("cols와 flat은 .csv에만 쓸 수 있음")
+    app.export_file(file, force, columns, flat)
 
 
 def _import(app: RegForgeApp, rest: str) -> None:

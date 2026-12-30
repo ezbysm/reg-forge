@@ -64,6 +64,23 @@ async def test_only_csv_names_are_accepted(running, ip_file, command):
     assert ip_file.read_bytes() == before
 
 
+async def test_export_takes_columns_and_flat_names(running, folder):
+    async with running() as d:
+        await d.command("export a.csv cols=NAME,SW,OUT")
+        assert "내보냄" in d.message
+        await d.command('export b.csv flat cols="Load Enable,name"')
+        assert "내보냄" in d.message
+        for wrong in ("cols=NAME,NOPE", "cols=", "colour=1", "flat=1", "cols=NAME cols=SW"):
+            await d.command(f"export c.csv {wrong}")
+            assert d.app.message_level == "error" and "내부 오류" not in d.message, wrong
+            assert len(d.message) <= 70, d.message
+        await d.command("export c.html flat")
+        assert d.app.message_level == "error" and ".csv" in d.message
+    assert list(rows_of(folder / "a.csv")[0]) == ["Identifier", "Access", "Output Port"]
+    assert list(rows_of(folder / "b.csv")[0]) == ["Load Enable", "Identifier"]
+    assert not (folder / "c.csv").exists() and not (folder / "c.html").exists()
+
+
 async def test_export_writes_an_html_document(running, folder):
     async with running() as d:
         await d.command("export doc.html")

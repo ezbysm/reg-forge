@@ -6,7 +6,7 @@ from pathlib import Path
 
 import openpyxl
 import pytest
-from helpers import SMALL
+from helpers import SMALL, fields_ip
 
 from regforge.core import cellfmt, io_table
 from regforge.core import project as projects
@@ -375,3 +375,62 @@ def test_short_column_keys_are_not_accepted_as_labels(tmp_path, key, label):
     rows = [["Identifier", "Type", key], ["m", "addressmap", ""]]
     with pytest.raises(TableError, match=f"1행 {key}: .*{label}"):
         io_table.import_sheet(write_csv(tmp_path / "a.csv", rows), "chip", 0)
+
+
+# ---- 내보내기 옵션 -------------------------------------------------------
+BRACKETS = [
+    '"test[0][2][4:0]": { bits: "4:0", sw: RW, attrs: { IN: "port: i_store[0][4:0]", '
+    'LOAD: "port activelow: go[3]", OUT: "port: out[ 4 : 0 ]", OVR_EN: "port: oe[1]", '
+    'OVR_VAL: "port: ov[4:0]" } }',
+    '"t[0]": { bits: "5", sw: RW, attrs: { MUX: "port: s[0:0]", OUT: "port: q" } }',
+    '"t[1]": { bits: "6", sw: RW, attrs: { MUX: "port: s[0:0]", OUT: "port: q" } }',
+    'A: { bits: "7", sw: RO, description: "test[0] 참고", attrs: { IN: "field: R.t" } }',
+    'reserved: [{ bits: "9:8", sw: RO }, { bits: "11:10", sw: RO }]',
+]
+
+
+def exported(tmp_path, project, **options):
+    io_table.export_sheet(project, tmp_path / "o.csv", **options)
+    header, *rows = io_table.read_rows(tmp_path / "o.csv")
+    return header, [dict(zip(header, r, strict=True)) for r in rows]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [["OUT", "NAME", "SW"], ["output port", "Identifier", "sw"], ["OUT", "NAME", "OUT", "SW"]],
+)
+def test_only_the_chosen_columns_are_exported_in_that_order(tmp_path, columns):
+    project = fields_ip(*BRACKETS)
+    header, rows = exported(tmp_path, project, columns=columns)
+    assert header == ["Output Port", "Identifier", "Access"]
+    _, whole = exported(tmp_path, project)
+    assert rows == [{k: r[k] for k in header} for r in whole]
+
+
+@pytest.mark.parametrize("columns", [["NAME", "ADDR"], ["NAME", ""], []])
+def test_columns_that_a_sheet_does_not_have_are_refused(tmp_path, columns):
+    with pytest.raises(io_table.TableError, match="열"):
+        exported(tmp_path, fields_ip(*BRACKETS), columns=columns)
+    assert not (tmp_path / "o.csv").exists()
+
+
+def test_brackets_become_underscores_in_four_columns(tmp_path):
+    _, rows = exported(tmp_path, fields_ip(*BRACKETS), flat=True)
+    by_name = {r["Identifier"]: r for r in rows}
+    first = by_name["test_0_2_4_0"]
+    assert first["Input Value"] == "port: i_store_0_4_0"
+    assert first["Load Enable"] == "port activelow: go_3"
+    assert first["Output Port"] == "port: out_4_0"
+    # 나머지 열은 그대로다
+    assert first["Position"] == "[4:0]" and first["Override Enable"] == "port: oe[1]"
+    assert first["Override Value"] == "port: ov[4:0]"
+    assert by_name["t_1"]["Mux Selection"] == "port: s[0:0]"
+    assert by_name["A"]["Description"] == "test[0] 참고"
+    assert [r["Identifier"] for r in rows].count("reserved") == 2
+
+
+def test_names_that_become_equal_are_refused(tmp_path):
+    lines = ['"t[0]": { bits: "0", sw: RW }', 't_0: { bits: "1", sw: RW }']
+    with pytest.raises(io_table.TableError, match=r"t\[0\].*t_0"):
+        exported(tmp_path, fields_ip(*lines), flat=True)
+    assert len(exported(tmp_path, fields_ip(*lines))[1]) == 4

@@ -2,6 +2,7 @@
 
 import csv
 import difflib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -458,8 +459,50 @@ def sheet_rows(project: Project) -> list[list[str]]:
     return rows
 
 
-def export_sheet(project: Project, path: str | Path) -> None:
-    write_rows(path, sheet_rows(project))
+FLAT_COLUMNS = ("Identifier", "Input Value", "Output Port", "Load Enable")
+_BRACKET = re.compile(r"\[\s*[0-9]+\s*(?::\s*[0-9]+\s*)?\]")
+
+
+def export_sheet(
+    project: Project, path: str | Path, columns: list[str] | None = None, flat: bool = False
+) -> None:
+    """columns는 쓸 열과 순서(짧은 열 키나 라벨), flat은 대괄호를 밑줄로 바꾸기."""
+    rows = sheet_rows(project)
+    if flat:
+        rows = _flat(rows)
+    if columns is not None:
+        rows = _chosen(rows, columns, _user_labels(project))
+    write_rows(path, rows)
+
+
+def _chosen(rows: list[list[str]], columns: list[str], users: dict[str, str]) -> list[list[str]]:
+    header = rows[0]
+    known = {label.casefold(): label for label in header}
+    known |= {key.casefold(): label for label, key in _KEY_OF.items()}
+    known |= {key.casefold(): label for key, label in users.items()}
+    wrong = [c for c in columns if c.strip().casefold() not in known]
+    if wrong or not columns:
+        raise TableError([f"시트에 없는 열: {', '.join(wrong) or '(빈칸)'}"])
+    at = [header.index(c) for c in dict.fromkeys(known[c.strip().casefold()] for c in columns)]
+    return [[row[n] for n in at] for row in rows]
+
+
+def _flat(rows: list[list[str]]) -> list[list[str]]:
+    """`test[0][2][4:0]` → `test_0_2_4_0`. 배열을 모르는 도구에 넘길 때 쓴다."""
+    header, *body = rows
+    at = [header.index(label) for label in FLAT_COLUMNS]
+    name, kind = header.index("Identifier"), header.index("Type")
+    made, seen = [header], {}
+    for row in body:
+        new = list(row)
+        for n in at:
+            new[n] = _BRACKET.sub(lambda m: "_" + "_".join(re.findall(r"[0-9]+", m[0])), row[n])
+        if row[kind] in ("addressmap", "register"):
+            seen = {}  # 필드 이름은 레지스터 안에서만 겹치지 않으면 된다
+        elif (old := seen.setdefault(new[name], row[name])) != row[name]:
+            raise TableError([f"대괄호를 바꾸면 이름이 같아짐: {old}, {row[name]}"])
+        made.append(new)
+    return made
 
 
 # ==== 형식이 다른 기존 표(매핑 파일) ======================================

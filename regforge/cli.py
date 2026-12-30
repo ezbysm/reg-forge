@@ -144,13 +144,16 @@ def cmd_export(args: argparse.Namespace) -> int:
     from . import gen
     from .core import io_table
 
+    if (args.cols is not None or args.flat) and args.kind not in ("csv", "sheet"):
+        return _fail("--cols와 --flat은 csv와 sheet에만 쓸 수 있음")
     try:
         project = projects.load(args.file, args.config)
         if args.kind == "html":
             gen.export_html(project, Path(args.out))
         elif args.kind != "csv_legacy":
             try:
-                io_table.export_sheet(project, args.out)
+                columns = None if args.cols is None else args.cols.split(",")
+                io_table.export_sheet(project, args.out, columns, args.flat)
             except io_table.TableError as e:
                 return _fail(f"{args.file} · {e}")
         else:
@@ -229,6 +232,12 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("file", metavar="FILE")
     export.add_argument("out", metavar="OUT")
     export.add_argument("--map", metavar="import_map.yaml", help="csv_legacy의 매핑")
+    export.add_argument("--cols", metavar="NAME,BITS,…", help="csv와 sheet에 쓸 열과 순서")
+    export.add_argument(
+        "--flat",
+        action="store_true",
+        help="이름과 포트의 대괄호를 밑줄로: test[4:0] → test_4_0",
+    )
     add_config(export)
 
     sample = add("sample", cmd_sample, "성능 시험용 큰 샘플을 만든다")

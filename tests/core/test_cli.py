@@ -68,3 +68,14 @@ def test_new_never_overwrites(capsys, tmp_path):
 def test_new_rejects_bad_names(capsys, tmp_path, name):
     assert run(capsys, "new", tmp_path / name)[0] == 1
     assert list(tmp_path.iterdir()) == []
+
+
+def test_export_options_choose_columns_and_flatten_names(capsys, tmp_path):
+    out = tmp_path / "o.csv"
+    code, _ = run(capsys, "export", "csv", SMALL, out, "--cols", "NAME,OUT", "--flat")
+    assert code == 0
+    assert out.read_text(encoding="utf-8-sig").splitlines()[0] == "Identifier,Output Port"
+    code, text = run(capsys, "export", "csv", SMALL, out, "--cols", "NAME,ADDR")
+    assert code == 1 and "ADDR" in text
+    code, text = run(capsys, "export", "html", SMALL, tmp_path / "o.html", "--flat")
+    assert code == 1 and "csv" in text and not (tmp_path / "o.html").exists()
